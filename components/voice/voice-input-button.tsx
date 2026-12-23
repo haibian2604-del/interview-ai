@@ -49,7 +49,7 @@ export function VoiceInputButton({
           type="button"
           variant="ghost"
           size="sm"
-          className="rounded-none text-pencil hover:text-ink before:absolute before:inset-[-10px] before:max-md:content-['']"
+          className="min-h-11 min-w-11 rounded-none text-pencil hover:text-ink md:min-h-0"
           onClick={onCancel}
         >
           {copy.cancelRecording}

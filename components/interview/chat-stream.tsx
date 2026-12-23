@@ -12,7 +12,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ErrorAnnotation } from "@/components/ui/error-annotation";
 import { Textarea } from "@/components/ui/textarea";
-import { Progress } from "@/components/ui/progress";
+import { BackButton } from "@/components/back-button";
 import { QuestionProgress } from "@/components/interview/question-progress";
 import { MarkdownContent } from "@/components/interview/markdown-content";
 import { CandidateAvatar, ExaminerAvatar } from "@/components/interview/role-avatar";
@@ -35,6 +35,7 @@ type InterviewStatus =
 
 export type ChatStreamProps = {
   interviewId: string;
+  position: string;
   initialStatus: InterviewStatus;
   initialCurrentIndex: number;
   initialMessages: ChatMessage[];
@@ -74,7 +75,7 @@ function ChatBubble({ message }: { message: ChatMessage }) {
   if (message.role === "interviewer") {
     // 面试官 = 黑墨笔迹（印刷体），Markdown 渲染（粗体/列表/代码按评分簿世界规则）
     return (
-      <li className="max-w-[52rem]">
+      <li className="min-w-0 max-w-[52rem] rounded-xl border border-slate-200 bg-white px-4 py-3 [overflow-wrap:anywhere] [&_pre]:whitespace-pre [&_table]:block [&_table]:overflow-x-auto">
         <p className="flex items-center gap-2 font-mono text-xs tracking-widest text-pencil">
           <ExaminerAvatar className="size-4 shrink-0" />
           {copy.examinerLabel}
@@ -97,14 +98,20 @@ function ChatBubble({ message }: { message: ChatMessage }) {
   // 候选人 = 蓝墨作答（含追问轮回答），原文渲染不解析
   return (
     <li className="flex justify-end">
-      <div className="max-w-[44rem] border-l-2 border-ink-blue pl-4">
+      <div className="min-w-0 max-w-[min(92%,44rem)] rounded-xl bg-blue-50 px-4 py-3 [overflow-wrap:anywhere] [&_pre]:whitespace-pre">
         <p className="flex items-center justify-end gap-2 font-mono text-xs tracking-widest text-ink-blue/70">
           <CandidateAvatar className="size-4 shrink-0" />
           {copy.candidateLabel}
         </p>
-        <p className="mt-1.5 whitespace-pre-wrap text-[15px] leading-7 text-ink-blue">
-          {message.content}
-        </p>
+        {/^ {0,3}```/m.test(message.content) ? (
+          <div className="mt-1.5 [&_table]:block [&_table]:overflow-x-auto">
+            <MarkdownContent content={message.content} />
+          </div>
+        ) : (
+          <p className="mt-1.5 whitespace-pre-wrap text-[15px] leading-7 text-ink-blue">
+            {message.content}
+          </p>
+        )}
       </div>
     </li>
   );
@@ -147,6 +154,14 @@ const getServerMounted = () => false;
 
 // 生成下一题/思忖等待的呼吸动画（mirror-breathe）已收敛至 globals.css 权威定义
 
+const desktopQuery = "(min-width: 64rem)";
+const isDesktop = () => window.matchMedia(desktopQuery).matches;
+function subscribeDesktop(onChange: () => void) {
+  const query = window.matchMedia(desktopQuery);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
 export function ChatStream(props: ChatStreamProps) {
   const copy = COPY.interview;
   const router = useRouter();
@@ -161,6 +176,15 @@ export function ChatStream(props: ChatStreamProps) {
   // 真实面试下题目现场渐进而来：questions 从只读 prop 变为可追加的本地 state
   const [questionList, setQuestionList] = useState(props.questions);
   const [draft, setDraft] = useState("");
+  const desktop = useSyncExternalStore(subscribeDesktop, isDesktop, getServerMounted);
+  const [progressOverride, setProgressOverride] = useState<boolean | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const progressOpen = progressOverride ?? desktop;
+  const workspaceRef = useRef<HTMLElement>(null);
+  const progressPanel = useRef<HTMLElement>(null);
+  const progressToggle = useRef<HTMLButtonElement>(null);
+  const detailsToggle = useRef<HTMLButtonElement>(null);
+
   const [busy, setBusy] = useState(false);
   const [pendingGeneration, setPendingGeneration] = useState(false);
   const [abandonConfirmOpen, setAbandonConfirmOpen] = useState(false);
@@ -184,17 +208,17 @@ export function ChatStream(props: ChatStreamProps) {
   const isAbandoned = status === "abandoned";
   const isCompleted = status === "completed";
   const ended = isAbandoned || isCompleted;
-  // 进度与答题卡用目标题量（real = 创建时选定值，practice = 已生成题数）
-  const targetCount = props.mode === "real" ? props.targetQuestions : questionList.length;
+  // 进行中的真实面试显示目标题量，结束后按实际出题数收口。
+  const targetCount = props.mode === "real" && !isCompleted ? props.targetQuestions : questionList.length;
   // 派生信号：answer 已把 currentIndex 推进到「尚未生成的题」（>= 已生成题数），
   // 这正是「需要现场生成下一题」的确定性判定（live 接续与刷新恢复共用）
   const shouldGenerate =
     props.mode === "real" && status === "in_progress" && currentIndex >= questionList.length && !ended;
-  const inputDisabled =
-    busy || ended || status === "draft" || status === "generating" || pendingGeneration;
-  // real 下允许指向尚未生成的题——此时 currentQuestion 为 undefined，题干区自动隐藏（即加载态）
   const safeIndex = Math.min(currentIndex, Math.max(targetCount - 1, 0));
   const currentQuestion = questionList[safeIndex];
+  const inputDisabled =
+    busy || ended || status === "draft" || status === "generating" || pendingGeneration ||
+    (props.mode === "real" && !currentQuestion);
 
   const nextLocalId = () => `local-${interviewId}-${++localIdRef.current}`;
 
@@ -204,7 +228,26 @@ export function ChatStream(props: ChatStreamProps) {
   useEffect(() => {
     const list = scrollRef.current;
     if (list && nearBottomRef.current) list.scrollTop = list.scrollHeight;
-  }, [messages, error]);
+  }, [messages, error, currentIndex, currentQuestion, thinking, pendingGeneration, nextError, ended]);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const workspace = workspaceRef.current;
+    if (!viewport || !workspace) return;
+    // Mobile keyboards can resize only the visual viewport.
+    const resize = () => {
+      if (viewport.scale === 1) {
+        workspace.style.setProperty("--workspace-height", `${viewport.height}px`);
+      } else {
+        workspace.style.removeProperty("--workspace-height");
+      }
+      const list = scrollRef.current;
+      if (list && nearBottomRef.current) list.scrollTop = list.scrollHeight;
+    };
+    resize();
+    viewport.addEventListener("resize", resize);
+    return () => viewport.removeEventListener("resize", resize);
+  }, []);
 
   function handleFlowScroll() {
     const list = scrollRef.current;
@@ -407,8 +450,6 @@ export function ChatStream(props: ChatStreamProps) {
   }, [shouldGenerate, props.mode, status, currentIndex, questionList.length]);
 
   async function submitAnswer() {
-    // 真实面试守卫：当前指向的题尚未生成时（生成失败/加载中）不允许作答
-    if (props.mode === "real" && !questionList[safeIndex]) return;
     const text = draft.trim();
     if (!text || inputDisabled) return;
     const answeredIdx = safeIndex;
@@ -529,17 +570,30 @@ export function ChatStream(props: ChatStreamProps) {
   /** 作答流：逐题分组，题组末尾（转场话术之后）落下该题批改章 */
   function renderFlow(): ReactNode[] {
     const items: ReactNode[] = [];
+    function addQuestion(idx: number, hasOpening: boolean) {
+      items.push(
+        <li key={`question-${idx}`} className="flex items-center gap-3 pt-2 text-sm font-semibold text-ink-blue">
+          <h2 className="rounded-md bg-blue-100 px-2.5 py-1">
+            {copy.questionLabelPrefix} {idx + 1} {copy.questionLabelSuffix}
+          </h2>
+          <span aria-hidden className="h-px flex-1 bg-slate-200" />
+        </li>,
+      );
+      const question = questionList[idx];
+      if (!hasOpening && question) {
+        items.push(<ChatBubble key={`prompt-${idx}`} message={{
+          id: `prompt-${idx}`,
+          role: "interviewer",
+          content: question.content,
+          questionIdx: idx,
+          isFollowupQuestion: false,
+        }} />);
+      }
+    }
+
     messages.forEach((m, i) => {
-      // 题干唯一原则：当前题的出题气泡由题干区承载（大字钉在卷面上方），
-      // 流里不再重复渲染同文出题话术；本题推进后该消息自然重回流中成为实录。
-      // 追问话术、转场点评等内容性考官消息不受影响。
-      if (
-        m.role === "interviewer" &&
-        !m.isFollowupQuestion &&
-        m.questionIdx !== null &&
-        m.questionIdx === safeIndex
-      ) {
-        return;
+      if (m.questionIdx !== null && m.questionIdx !== messages[i - 1]?.questionIdx) {
+        addQuestion(m.questionIdx, m.role === "interviewer" && !m.isFollowupQuestion);
       }
       items.push(<ChatBubble key={m.id} message={m} />);
       const next = messages[i + 1];
@@ -560,6 +614,9 @@ export function ChatStream(props: ChatStreamProps) {
         }
       }
     });
+    if (currentQuestion && !messages.some((m) => m.questionIdx === safeIndex)) {
+      addQuestion(safeIndex, false);
+    }
     return items;
   }
 
@@ -567,7 +624,7 @@ export function ChatStream(props: ChatStreamProps) {
     <Button
       type="button"
       variant="outline"
-      className="w-full rounded-none border-ink/25 text-ink/60 hover:text-ink"
+      className="ml-auto shrink-0 border-ink/25 text-ink/70 hover:text-ink"
       disabled={busy || ended}
       onClick={() => setAbandonConfirmOpen(true)}
     >
@@ -576,172 +633,212 @@ export function ChatStream(props: ChatStreamProps) {
   );
 
   return (
-    <div className="flex min-h-0 w-full flex-1 gap-8">
-      {/* 左栏（桌面）：答题卡 + 放弃面试 */}
-      <aside className="hidden w-64 shrink-0 flex-col gap-6 lg:flex">
-        <QuestionProgress
-          currentIndex={safeIndex}
-          questionCount={targetCount}
-          skillTag={currentQuestion?.skillTag ?? null}
-          followupIdxs={followupIdxs}
-          frozen={ended}
-          allDone={isCompleted}
-        />
-        <div className="mt-auto">{abandonControl}</div>
-      </aside>
-
-      {/* 主区：题干 + 作答流 + 输入区 */}
-      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* 移动端降级：左栏折叠为顶部进度条 */}
-        <div className="mb-5 flex items-center gap-4 border-b border-ink/15 pb-4 lg:hidden">
-          <p className="shrink-0 font-heading text-lg font-semibold tabular-nums">
-            {copy.questionLabelPrefix} {safeIndex + 1} / {targetCount}
-          </p>
-          <Progress
-            value={targetCount > 0 ? ((isCompleted ? targetCount : safeIndex) / targetCount) * 100 : 0}
-            aria-label={copy.progressTitle}
-            className="flex-1"
-          />
+    <main
+      ref={workspaceRef}
+      className="flex h-[var(--workspace-height,100dvh)] flex-col overflow-hidden bg-slate-50 text-ink"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing || abandonConfirmOpen) return;
+        const inProgress = progressToggle.current === event.target ||
+          progressPanel.current?.contains(event.target as Node);
+        if (progressOpen && (inProgress || (!desktop && !detailsOpen))) {
+          setProgressOverride(false);
+          progressToggle.current?.focus();
+        } else if (detailsOpen) {
+          setDetailsOpen(false);
+          detailsToggle.current?.focus();
+        }
+      }}
+    >
+      <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 bg-white px-3 py-2 sm:px-6 sm:py-3">
+        <BackButton className="min-h-9" />
+        <h1 className="min-w-0 flex-1 truncate font-heading text-base font-semibold sm:text-xl">
+          {props.position}
+        </h1>
+        <div className="flex w-full items-center gap-2 sm:w-auto">
           <Button
+            ref={progressToggle}
             type="button"
             variant="outline"
-            size="sm"
-            className="shrink-0 rounded-none border-ink/25 text-ink/60"
-            disabled={busy || ended}
-            onClick={() => setAbandonConfirmOpen(true)}
+            aria-controls="interview-progress"
+            aria-expanded={progressOpen}
+            onClick={() => {
+              setProgressOverride(!progressOpen);
+              if (!desktop) setDetailsOpen(false);
+            }}
           >
-            {copy.abandonButton}
+            {copy.progressTitle} {targetCount > 0 && <span className="font-mono">{safeIndex + 1}/{targetCount}</span>}
           </Button>
+          <Button
+            ref={detailsToggle}
+            type="button"
+            variant="outline"
+            aria-controls="interview-details"
+            aria-expanded={detailsOpen}
+            onClick={() => {
+              setDetailsOpen(!detailsOpen);
+              if (!desktop) setProgressOverride(false);
+            }}
+          >
+            会话信息
+          </Button>
+          {abandonControl}
         </div>
+      </header>
 
-        {/* 当前题干：考卷题干气质；max-h 兜底防长题干在固定视口里把输入区推出屏 */}
-        {currentQuestion && (
-          <div className="max-h-[38vh] shrink-0 overflow-y-auto border-b border-ink/15 pb-5">
-            <p className="font-mono text-xs tracking-[0.35em] text-pencil">
-              {copy.questionLabelPrefix} {safeIndex + 1} {copy.questionLabelSuffix}
-              {followupIdxs.includes(safeIndex) && (
-                <span className="ml-3 border border-ink/40 px-1.5 py-0.5 text-[10px] tracking-[0.2em] text-ink/70">
-                  {copy.followupTag}
-                </span>
-              )}
-            </p>
-            <h2 className="mt-2 text-[15px] font-medium leading-7">
-              {currentQuestion.content}
-            </h2>
-          </div>
-        )}
-
-        {error && (
-          <div className="mt-4">
-            <ErrorAnnotation text={error} />
-          </div>
-        )}
-        {isAbandoned && (
-          <div className="mt-6 flex items-center gap-4 border border-ink/20 px-5 py-4">
-            {/* 灰章文字用 ink-stamp（D3）：pencil 对比度不足 4.5:1，加深一档 */}
-            <span className="-rotate-3 border-2 border-ink-stamp px-3 py-1 font-heading text-lg font-semibold tracking-[0.3em] text-ink-stamp">
-              {copy.abandonedStamp}
-            </span>
-            <p className="text-sm leading-6 text-ink/60">{copy.abandonedHint}</p>
-          </div>
-        )}
-
-        {/* 作答流：考官黑墨 / 候选人蓝墨 / 批改红章 */}
-        <ol
-          ref={scrollRef}
-          onScroll={handleFlowScroll}
-          aria-label={copy.answerLabel}
-          className="min-h-0 flex-1 space-y-6 overflow-y-auto py-6 pr-1"
+      <div className="relative flex min-h-0 flex-1">
+        <aside
+          ref={progressPanel}
+          id="interview-progress"
+          tabIndex={0}
+          aria-label={copy.progressTitle}
+          className={`${progressOpen ? "block" : progressOverride === null ? "hidden lg:block" : "hidden"} absolute inset-y-0 left-0 z-10 w-64 max-w-full overflow-auto border-r border-slate-200 bg-slate-50 p-4 shadow-lg lg:static lg:shrink-0 lg:shadow-none`}
         >
-          {renderFlow()}
-          {/* 思忖行：填补「提交作答 → 评估完成 → 考官开口」的空窗（呼吸动画，铅笔灰=考官动作） */}
-          {thinking && (
-            <li aria-live="polite" className="flex justify-center py-4">
-              <p className="mirror-breathe font-mono text-xs tracking-[0.35em] text-pencil">
-                {copy.thinkingLabel}
-              </p>
-            </li>
+          <QuestionProgress
+            currentIndex={safeIndex}
+            questionCount={targetCount}
+            followupIdxs={followupIdxs}
+            frozen={ended}
+            allDone={isCompleted}
+          />
+        </aside>
+
+        <section aria-label="面试对话" inert={!desktop && (progressOpen || detailsOpen)} className="flex min-h-0 min-w-0 flex-1 flex-col bg-white">
+          {isAbandoned && (
+            <div className="mt-6 flex items-center gap-4 border border-ink/20 px-5 py-4">
+              {/* 灰章文字用 ink-stamp（D3）：pencil 对比度不足 4.5:1，加深一档 */}
+              <span className="-rotate-3 border-2 border-ink-stamp px-3 py-1 font-heading text-lg font-semibold tracking-[0.3em] text-ink-stamp">
+                {copy.abandonedStamp}
+              </span>
+              <p className="text-sm leading-6 text-ink/60">{copy.abandonedHint}</p>
+            </div>
           )}
-          {/* pendingGeneration 覆盖整个生成+流式过程；但题干一经入列（打字机开播）即撤下
-              加载行，避免「考官翻阅你的档案……」与流式题干同屏——输入仍禁用到流结束 */}
-          {pendingGeneration && !questionList[safeIndex] && (
-            <li className="flex justify-center py-4">
-              <p className="mirror-breathe font-mono text-xs tracking-[0.35em] text-pencil">
-                {COPY.realMode.loadingNext}
-              </p>
-            </li>
-          )}
-          {nextError && (
-            <li className="flex justify-center py-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="rounded-none border-ink/25 text-ink/60 hover:text-ink"
-                onClick={() => void fetchNextQuestion()}
-              >
-                {COPY.realMode.retry}
-              </Button>
-            </li>
-          )}
-          {isCompleted && (
-            <li className="flex justify-center pt-4">
-              <div className="border border-ink px-10 py-6 text-center">
-                {/* stamp-in 只落标题行：整块含按钮被动画终帧钉斜会读作渲染事故 */}
-                <p className="mirror-stamp-in font-heading text-2xl font-semibold tracking-[0.3em]">
-                  {copy.gradingDoneTitle}
+
+          {/* 作答流：考官黑墨 / 候选人蓝墨 / 批改红章 */}
+          <ol
+            ref={scrollRef}
+            onScroll={handleFlowScroll}
+            aria-label={copy.answerLabel}
+            tabIndex={0}
+            className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 py-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 sm:px-6 xl:px-[max(1.5rem,calc((100%-52rem)/2))]"
+          >
+            {renderFlow()}
+            {/* 思忖行：填补「提交作答 → 评估完成 → 考官开口」的空窗（呼吸动画，铅笔灰=考官动作） */}
+            {thinking && (
+              <li aria-live="polite" className="flex justify-center py-4">
+                <p className="mirror-breathe font-mono text-xs tracking-[0.35em] text-pencil">
+                  {copy.thinkingLabel}
                 </p>
-                <p className="mt-2 text-sm leading-6 text-ink/60">{copy.gradingDoneHint}</p>
+              </li>
+            )}
+            {/* pendingGeneration 覆盖整个生成+流式过程；但题干一经入列（打字机开播）即撤下
+                加载行，避免「考官翻阅你的档案……」与流式题干同屏——输入仍禁用到流结束 */}
+            {pendingGeneration && !questionList[safeIndex] && (
+              <li className="flex justify-center py-4">
+                <p className="mirror-breathe font-mono text-xs tracking-[0.35em] text-pencil">
+                  {COPY.realMode.loadingNext}
+                </p>
+              </li>
+            )}
+            {nextError && (
+              <li className="flex justify-center py-2">
                 <Button
                   type="button"
-                  className="mt-4 rounded-none"
-                  onClick={() => router.push(`/report/${interviewId}`)}
+                  variant="outline"
+                  size="sm"
+                  className="rounded-none border-ink/25 text-ink/60 hover:text-ink"
+                  onClick={() => void fetchNextQuestion()}
                 >
-                  {copy.viewReport}
+                  {COPY.realMode.retry}
                 </Button>
-              </div>
-            </li>
-          )}
-        </ol>
+              </li>
+            )}
+            {isCompleted && (
+              <li className="flex justify-center pt-4">
+                <div className="border border-ink px-10 py-6 text-center">
+                  {/* stamp-in 只落标题行：整块含按钮被动画终帧钉斜会读作渲染事故 */}
+                  <p className="mirror-stamp-in font-heading text-2xl font-semibold tracking-[0.3em]">
+                    {copy.gradingDoneTitle}
+                  </p>
+                  <p className="mt-2 text-sm leading-6 text-ink/60">{copy.gradingDoneHint}</p>
+                  <Button
+                    type="button"
+                    className="mt-4 rounded-none"
+                    onClick={() => router.push(`/report/${interviewId}`)}
+                  >
+                    {copy.viewReport}
+                  </Button>
+                </div>
+              </li>
+            )}
+          </ol>
 
-        {/* 底部大输入区：作答蓝焦点态 */}
-        <div className="border-t border-ink/15 pt-4">
-          <Textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder={copy.answerPlaceholder}
-            aria-label={copy.answerLabel}
-            disabled={inputDisabled}
-            rows={4}
-            className="min-h-28 rounded-none border-ink/20 text-[15px] leading-7 focus-visible:border-ink-blue focus-visible:ring-ink-blue/20"
-          />
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-            <p className="font-mono text-xs text-pencil">{copy.shortcutHint}</p>
-            <div className="flex items-center gap-3">
-              {voiceMounted && voice.supportsVoice && (
-                <VoiceInputButton
-                  state={voice.state}
-                  elapsedSeconds={voice.elapsedSeconds}
-                  starting={voice.starting}
-                  disabled={inputDisabled}
-                  onToggle={voice.toggle}
-                  onCancel={voice.cancel}
-                />
-              )}
-              <Button
-                type="button"
-                className="rounded-none"
-                disabled={inputDisabled || !draft.trim()}
-                onClick={() => void submitAnswer()}
-              >
-                {copy.sendButton}
-              </Button>
+          {/* 底部大输入区：作答蓝焦点态 */}
+          <div className="shrink-0 border-t border-slate-200 bg-slate-50 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-6 sm:pt-3">
+            <div className="mx-auto max-w-[52rem]">
+              {error && <ErrorAnnotation text={error} />}
+              <Textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={onKeyDown}
+                placeholder={copy.answerPlaceholder}
+                aria-label={copy.answerLabel}
+                disabled={inputDisabled}
+                rows={2}
+                className="h-[clamp(3rem,calc(var(--workspace-height,100dvh)*0.12),7rem)] min-h-0 resize-none field-sizing-fixed border-slate-300 bg-white text-base leading-6 focus-visible:border-ink-blue focus-visible:ring-ink-blue/20"
+              />
+              <div className="mt-2 flex flex-wrap items-center justify-end gap-2 sm:justify-between">
+                <p className="hidden text-xs text-slate-600 md:block">{copy.shortcutHint}</p>
+                <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
+                  {voiceMounted && voice.supportsVoice && (
+                    <VoiceInputButton
+                      state={voice.state}
+                      elapsedSeconds={voice.elapsedSeconds}
+                      starting={voice.starting}
+                      disabled={inputDisabled}
+                      onToggle={voice.toggle}
+                      onCancel={voice.cancel}
+                    />
+                  )}
+                  <Button
+                    type="button"
+                    className="rounded-none"
+                    disabled={inputDisabled || !draft.trim()}
+                    onClick={() => void submitAnswer()}
+                  >
+                    {copy.sendButton}
+                  </Button>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
-    <ConfirmDialog
+        </section>
+        <aside
+          id="interview-details"
+          tabIndex={0}
+          aria-label="会话信息"
+          hidden={!detailsOpen}
+          className="absolute inset-y-0 right-0 z-10 w-64 max-w-full overflow-auto border-l border-slate-200 bg-slate-50 p-5 shadow-lg lg:static lg:shrink-0 lg:shadow-none"
+        >
+          <h2 className="font-heading font-semibold">会话信息</h2>
+          <dl className="mt-5 space-y-4 text-sm [overflow-wrap:anywhere]">
+            <div>
+              <dt className="text-slate-600">面试模式</dt>
+              <dd className="mt-1">{props.mode === "real" ? COPY.dashboard.modeReal : COPY.dashboard.modePractice}</dd>
+            </div>
+            {currentQuestion?.skillTag && (
+              <div>
+                <dt className="text-slate-600">{copy.skillTagLabel}</dt>
+                <dd className="mt-1">{currentQuestion.skillTag}</dd>
+              </div>
+            )}
+            <div>
+              <dt className="text-slate-600">会话编号</dt>
+              <dd className="mt-1 font-mono">{interviewId.slice(0, 8)}</dd>
+            </div>
+          </dl>
+        </aside>
+      </div>
+      <ConfirmDialog
         open={abandonConfirmOpen}
         onOpenChange={setAbandonConfirmOpen}
         title={copy.abandonTitle}
@@ -750,6 +847,6 @@ export function ChatStream(props: ChatStreamProps) {
         destructive
         onConfirm={abandon}
       />
-      </div>
+    </main>
   );
 }
