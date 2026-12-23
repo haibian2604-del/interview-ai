@@ -102,10 +102,10 @@ export function WorkspaceNavigation({ name, records, loadFailed }: {
 
   return (
     <>
-      <aside className="sticky top-0 hidden h-dvh overflow-y-auto border-r border-ink/15 bg-[#f3f1eb] md:block">
+      <aside className="sticky top-0 hidden h-dvh overflow-y-auto border-r border-ink/15 bg-sidebar md:block">
         {navigation(false)}
       </aside>
-      <header className="flex items-center gap-3 border-b border-ink/15 bg-[#f3f1eb] px-4 py-2 md:hidden">
+      <header className="flex items-center gap-3 border-b border-ink/15 bg-sidebar px-4 py-2 md:hidden">
         <button type="button" aria-haspopup="dialog" aria-controls="workspace-menu" aria-expanded={open}
           className={linkStyle} onClick={() => { menu.current?.showModal(); setOpen(true); }}>
           ☰ <span className="ml-1">菜单</span>
@@ -113,7 +113,7 @@ export function WorkspaceNavigation({ name, records, loadFailed }: {
         <span className="font-heading font-semibold tracking-widest">{COPY.dashboard.brand}</span>
       </header>
       <dialog ref={menu} id="workspace-menu" aria-label="工作台菜单" onClose={() => setOpen(false)}
-        className="fixed inset-y-0 left-0 m-0 h-dvh max-h-none w-72 max-w-[calc(100vw-2rem)] overflow-y-auto bg-[#f3f1eb] text-ink backdrop:bg-ink/30">
+        className="fixed inset-y-0 left-0 m-0 h-dvh max-h-none w-72 max-w-[calc(100vw-2rem)] overflow-y-auto bg-sidebar text-ink backdrop:bg-ink/30">
         {navigation(true)}
       </dialog>
     </>

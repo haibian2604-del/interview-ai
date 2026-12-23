@@ -75,7 +75,7 @@ function ChatBubble({ message }: { message: ChatMessage }) {
   if (message.role === "interviewer") {
     // 面试官 = 黑墨笔迹（印刷体），Markdown 渲染（粗体/列表/代码按评分簿世界规则）
     return (
-      <li className="min-w-0 max-w-[52rem] rounded-xl border border-slate-200 bg-white px-4 py-3 [overflow-wrap:anywhere] [&_pre]:whitespace-pre [&_table]:block [&_table]:overflow-x-auto">
+      <li className="min-w-0 max-w-[52rem] rounded-xl border border-ink/15 bg-paper px-4 py-3 [overflow-wrap:anywhere] [&_pre]:whitespace-pre [&_table]:block [&_table]:overflow-x-auto">
         <p className="flex items-center gap-2 font-mono text-xs tracking-widest text-pencil">
           <ExaminerAvatar className="size-4 shrink-0" />
           {copy.examinerLabel}
@@ -98,7 +98,7 @@ function ChatBubble({ message }: { message: ChatMessage }) {
   // 候选人 = 蓝墨作答（含追问轮回答），原文渲染不解析
   return (
     <li className="flex justify-end">
-      <div className="min-w-0 max-w-[min(92%,44rem)] rounded-xl bg-blue-50 px-4 py-3 [overflow-wrap:anywhere] [&_pre]:whitespace-pre">
+      <div className="min-w-0 max-w-[min(92%,44rem)] rounded-xl bg-sidebar px-4 py-3 [overflow-wrap:anywhere] [&_pre]:whitespace-pre">
         <p className="flex items-center justify-end gap-2 font-mono text-xs tracking-widest text-ink-blue/70">
           <CandidateAvatar className="size-4 shrink-0" />
           {copy.candidateLabel}
@@ -573,10 +573,10 @@ export function ChatStream(props: ChatStreamProps) {
     function addQuestion(idx: number, hasOpening: boolean) {
       items.push(
         <li key={`question-${idx}`} className="flex items-center gap-3 pt-2 text-sm font-semibold text-ink-blue">
-          <h2 className="rounded-md bg-blue-100 px-2.5 py-1">
+          <h2 className="rounded-md bg-ink-blue/10 px-2.5 py-1">
             {copy.questionLabelPrefix} {idx + 1} {copy.questionLabelSuffix}
           </h2>
-          <span aria-hidden className="h-px flex-1 bg-slate-200" />
+          <span aria-hidden className="h-px flex-1 bg-ink/15" />
         </li>,
       );
       const question = questionList[idx];
@@ -635,7 +635,7 @@ export function ChatStream(props: ChatStreamProps) {
   return (
     <main
       ref={workspaceRef}
-      className="flex h-[var(--workspace-height,100dvh)] flex-col overflow-hidden bg-slate-50 text-ink"
+      className="flex h-[var(--workspace-height,100dvh)] flex-col overflow-hidden bg-paper text-ink"
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing || abandonConfirmOpen) return;
         const inProgress = progressToggle.current === event.target ||
@@ -649,7 +649,7 @@ export function ChatStream(props: ChatStreamProps) {
         }
       }}
     >
-      <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 bg-white px-3 py-2 sm:px-6 sm:py-3">
+      <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-ink/15 bg-paper px-3 py-2 sm:px-6 sm:py-3">
         <BackButton className="min-h-9" />
         <h1 className="min-w-0 flex-1 truncate font-heading text-base font-semibold sm:text-xl">
           {props.position}
@@ -691,7 +691,7 @@ export function ChatStream(props: ChatStreamProps) {
           id="interview-progress"
           tabIndex={0}
           aria-label={copy.progressTitle}
-          className={`${progressOpen ? "block" : progressOverride === null ? "hidden lg:block" : "hidden"} absolute inset-y-0 left-0 z-10 w-64 max-w-full overflow-auto border-r border-slate-200 bg-slate-50 p-4 shadow-lg lg:static lg:shrink-0 lg:shadow-none`}
+          className={`${progressOpen ? "block" : progressOverride === null ? "hidden lg:block" : "hidden"} absolute inset-y-0 left-0 z-10 w-64 max-w-full overflow-auto border-r border-ink/15 bg-sidebar p-4 shadow-lg lg:static lg:shrink-0 lg:shadow-none`}
         >
           <QuestionProgress
             currentIndex={safeIndex}
@@ -702,7 +702,7 @@ export function ChatStream(props: ChatStreamProps) {
           />
         </aside>
 
-        <section aria-label="面试对话" inert={!desktop && (progressOpen || detailsOpen)} className="flex min-h-0 min-w-0 flex-1 flex-col bg-white">
+        <section aria-label="面试对话" inert={!desktop && (progressOpen || detailsOpen)} className="flex min-h-0 min-w-0 flex-1 flex-col bg-paper">
           {isAbandoned && (
             <div className="mt-6 flex items-center gap-4 border border-ink/20 px-5 py-4">
               {/* 灰章文字用 ink-stamp（D3）：pencil 对比度不足 4.5:1，加深一档 */}
@@ -719,7 +719,7 @@ export function ChatStream(props: ChatStreamProps) {
             onScroll={handleFlowScroll}
             aria-label={copy.answerLabel}
             tabIndex={0}
-            className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 py-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 sm:px-6 xl:px-[max(1.5rem,calc((100%-52rem)/2))]"
+            className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 py-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink-blue sm:px-6 xl:px-[max(1.5rem,calc((100%-52rem)/2))]"
           >
             {renderFlow()}
             {/* 思忖行：填补「提交作答 → 评估完成 → 考官开口」的空窗（呼吸动画，铅笔灰=考官动作） */}
@@ -773,7 +773,7 @@ export function ChatStream(props: ChatStreamProps) {
           </ol>
 
           {/* 底部大输入区：作答蓝焦点态 */}
-          <div className="shrink-0 border-t border-slate-200 bg-slate-50 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-6 sm:pt-3">
+          <div className="shrink-0 border-t border-ink/15 bg-sidebar px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-6 sm:pt-3">
             <div className="mx-auto max-w-[52rem]">
               {error && <ErrorAnnotation text={error} />}
               <Textarea
@@ -784,10 +784,10 @@ export function ChatStream(props: ChatStreamProps) {
                 aria-label={copy.answerLabel}
                 disabled={inputDisabled}
                 rows={2}
-                className="h-[clamp(3rem,calc(var(--workspace-height,100dvh)*0.12),7rem)] min-h-0 resize-none field-sizing-fixed border-slate-300 bg-white text-base leading-6 focus-visible:border-ink-blue focus-visible:ring-ink-blue/20"
+                className="h-[clamp(3rem,calc(var(--workspace-height,100dvh)*0.12),7rem)] min-h-0 resize-none field-sizing-fixed border-ink/35 bg-paper text-base leading-6 focus-visible:border-ink-blue focus-visible:ring-ink-blue/20"
               />
               <div className="mt-2 flex flex-wrap items-center justify-end gap-2 sm:justify-between">
-                <p className="hidden text-xs text-slate-600 md:block">{copy.shortcutHint}</p>
+                <p className="hidden text-xs text-pencil md:block">{copy.shortcutHint}</p>
                 <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
                   {voiceMounted && voice.supportsVoice && (
                     <VoiceInputButton
@@ -817,22 +817,22 @@ export function ChatStream(props: ChatStreamProps) {
           tabIndex={0}
           aria-label="会话信息"
           hidden={!detailsOpen}
-          className="absolute inset-y-0 right-0 z-10 w-64 max-w-full overflow-auto border-l border-slate-200 bg-slate-50 p-5 shadow-lg lg:static lg:shrink-0 lg:shadow-none"
+          className="absolute inset-y-0 right-0 z-10 w-64 max-w-full overflow-auto border-l border-ink/15 bg-sidebar p-5 shadow-lg lg:static lg:shrink-0 lg:shadow-none"
         >
           <h2 className="font-heading font-semibold">会话信息</h2>
           <dl className="mt-5 space-y-4 text-sm [overflow-wrap:anywhere]">
             <div>
-              <dt className="text-slate-600">面试模式</dt>
+              <dt className="text-pencil">面试模式</dt>
               <dd className="mt-1">{props.mode === "real" ? COPY.dashboard.modeReal : COPY.dashboard.modePractice}</dd>
             </div>
             {currentQuestion?.skillTag && (
               <div>
-                <dt className="text-slate-600">{copy.skillTagLabel}</dt>
+                <dt className="text-pencil">{copy.skillTagLabel}</dt>
                 <dd className="mt-1">{currentQuestion.skillTag}</dd>
               </div>
             )}
             <div>
-              <dt className="text-slate-600">会话编号</dt>
+              <dt className="text-pencil">会话编号</dt>
               <dd className="mt-1 font-mono">{interviewId.slice(0, 8)}</dd>
             </div>
           </dl>
