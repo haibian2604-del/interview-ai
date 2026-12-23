@@ -9,7 +9,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { ErrorAnnotation } from "@/components/ui/error-annotation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { COPY } from "@/lib/copy";
-import { BackButton } from "@/components/back-button";
 import { resumeDigest } from "@/lib/resume/profile-preview";
 
 type ResumeRow = { id: string; created_at: string; structured_json: unknown; raw_text: string | null; name: string | null };
@@ -219,7 +218,7 @@ function StepHeader({ label, title, hint }: { label: string; title: string; hint
   );
 }
 
-export default function InterviewNewPage() {
+export function InterviewForm({ notice }: { notice: React.ReactNode }) {
   const router = useRouter();
   const supabase = createSupabaseBrowserClient();
   const [resumes, setResumes] = useState<ResumeRow[] | null>(null);
@@ -342,21 +341,21 @@ export default function InterviewNewPage() {
 
   return (
     <main className="min-h-screen bg-paper text-ink">
-      <BackButton className="mb-6" />
-      <div className="mx-auto w-full max-w-6xl px-10 py-14">
+      <div className="mx-auto w-full max-w-6xl px-5 sm:px-10 py-8 sm:py-12">
         {/* 卷首 */}
         <header className="border-b border-ink/15 pb-8">
           <p className="font-mono text-xs tracking-[0.35em] text-pencil uppercase">
             {copy.headerLabel}
           </p>
           <h1 className="mt-4 font-heading text-4xl font-semibold tracking-wide">
-            {copy.headerTitle}
+            开始面试
           </h1>
           <p className="mt-3 max-w-xl border-l-2 border-ink/20 pl-4 text-sm leading-6 text-ink/70">
             {copy.headerHint}
           </p>
         </header>
 
+        {!busy && notice}
         {busy ? (
           <div className="mx-auto mt-10 max-w-3xl">
             {phase === "entering" ? (
@@ -368,7 +367,7 @@ export default function InterviewNewPage() {
         ) : (
           <>
             {/* 双列：左=定模式+调卷（选择类），右=报岗+定题（填写类）；错误批注与提交横贯全宽 */}
-            <div className="mt-8 grid grid-cols-1 items-start gap-8 lg:grid-cols-2">
+            <div className="mt-8 grid grid-cols-1 items-start gap-8 xl:grid-cols-2">
               {/* 左列 */}
               <div className="space-y-8">
               {/* 第零步 · 定模式 */}

@@ -33,7 +33,7 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(login);
   }
   if (isLoggedIn && path === "/login") {
-    return NextResponse.redirect(new URL("/dashboard", request.url));
+    return NextResponse.redirect(new URL("/interview/new", request.url));
   }
   return response;
 }

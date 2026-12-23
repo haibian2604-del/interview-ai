@@ -1,11 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient, requireUser } from "@/lib/supabase/server";
-import { getMaskedLlmSettings } from "@/lib/settings/service";
-import { optionalEnv } from "@/lib/env";
 import { ErrorAnnotation } from "@/components/ui/error-annotation";
 import { buttonVariants } from "@/components/ui/button";
-import { SignOutButton } from "@/components/dashboard/sign-out-button";
+import { interviewRecordHref } from "@/lib/interview/record-link";
 import { DeleteInterviewButton } from "@/components/dashboard/delete-interview-button";
 import { COPY } from "@/lib/copy";
 
@@ -53,13 +51,6 @@ function statusStamp(status: string) {
   return STATUS_STAMPS[status] ?? { label: status, className: GREY_STAMP };
 }
 
-// 点击行为：未阅卷的卷（待开始/进行中）回面试现场续答；阅卷完成的看批注；其余章封存不可点
-function rowHref(status: string, id: string): string | null {
-  if (status === "ready" || status === "in_progress") return `/interview/${id}`;
-  if (status === "completed") return `/report/${id}`;
-  return null;
-}
-
 function reportScore(row: InterviewRow): number | null {
   const r = row.reports;
   if (!r) return null;
@@ -80,12 +71,12 @@ function entryNo(total: number, indexDesc: number) {
 }
 
 // 目录行的六栏栅格：编号 / 岗位 / 题型 / 日期 / 状态章 / 总分章。
-// D1：移动端（<md）目录行降为纵向堆叠卡（编号+岗位 / 元数据 / 章 三行），md 起保持六栏栅格；
-// 分组容器用 md:contents 在桌面端摊平，单元格照常入栏。
+// D1：移动端（<lg）目录行降为纵向堆叠卡（编号+岗位 / 元数据 / 章 三行），lg 起保持六栏栅格；
+// 分组容器用 lg:contents 在桌面端摊平，单元格照常入栏。
 const ROW_GRID =
-  "md:grid md:grid-cols-[4.5rem_minmax(0,1fr)_4.5rem_6.5rem_8rem_5rem] md:items-center md:gap-x-4";
+  "lg:grid lg:grid-cols-[4.5rem_minmax(0,1fr)_4.5rem_6.5rem_8rem_5rem] lg:items-center lg:gap-x-4";
 
-export const metadata = { title: COPY.dashboard.title };
+export const metadata = { title: "面试记录 · 面镜 Mirror" };
 
 export default async function DashboardPage() {
   // 页面在 middleware PROTECTED 名单内，这里再兜一层归属校验
@@ -108,92 +99,9 @@ export default async function DashboardPage() {
   const interviews = (data ?? []) as InterviewRow[];
   const copy = COPY.dashboard;
 
-  // LLM 装备提醒分档：用户未配 + 系统默认也没有 → 红墨强提醒（出卷必失败）；
-  // 仅用户未配（在用系统默认）→ 铅笔灰温和引导去设置页
-  const masked = await getMaskedLlmSettings(user.id);
-  const userLlmReady = Boolean(masked.llmBaseUrl || masked.hasKey || masked.llmChatModel);
-  const envLlmReady = Boolean(
-    optionalEnv("LLM_BASE_URL") && optionalEnv("LLM_API_KEY") && optionalEnv("LLM_CHAT_MODEL"),
-  );
-
-  // 登录者头像：GitHub OAuth 带 avatar_url；magic link 邮箱用户回落「姓名/邮箱首字」墨字章
-  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
-  const avatarUrl = typeof meta.avatar_url === "string" ? meta.avatar_url : null;
-  const displayName =
-    [meta.full_name, meta.name, meta.user_name, user.email]
-      .find((v) => typeof v === "string" && v.trim() !== "") ?? "";
-  const initial = (String(displayName).trim()[0] ?? "？").toUpperCase();
-
   return (
-    <main className="flex min-h-screen flex-col bg-paper text-ink">
-      {/* 卷首：产品名 + 简历库入口 + 新建面试 + 退出登录 */}
-      <header className="border-b border-ink/15 px-10 py-5">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-baseline gap-x-8 gap-y-3">
-          <p className="font-heading text-xl font-semibold tracking-wide">{copy.brand}</p>
-          <p className="hidden font-mono text-xs tracking-[0.35em] text-pencil uppercase sm:block">
-            {copy.headerLabel}
-          </p>
-          <nav className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-2">
-            <Link
-              href="/settings"
-              className="text-sm text-ink/70 underline decoration-ink/30 underline-offset-4 hover:text-ink"
-            >
-              {copy.navSettings}
-            </Link>
-            <Link
-              href="/resumes"
-              className="text-sm text-ink/70 underline decoration-ink/30 underline-offset-4 hover:text-ink"
-            >
-              {copy.navResumes}
-            </Link>
-            <Link href="/interview/new" className={buttonVariants({ className: "rounded-none" })}>
-              {copy.navNewInterview}
-            </Link>
-            {/* 登录者头像：圆形墨框（人物徽记破格用圆，区别于卷面方角结构），title 悬停看身份 */}
-            <span
-              title={String(displayName)}
-              className="inline-flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-ink/30 bg-ink/[0.04] font-mono text-sm text-ink"
-            >
-              {avatarUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={avatarUrl}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  className="size-full object-cover"
-                />
-              ) : (
-                initial
-              )}
-            </span>
-            <SignOutButton />
-          </nav>
-        </div>
-      </header>
-
-      <div className="mx-auto w-full max-w-6xl flex-1 px-10 pb-16 pt-10">
-        {!userLlmReady &&
-          (envLlmReady ? (
-            <p className="mb-6 border border-ink/20 bg-ink/[0.03] px-4 py-2 text-sm">
-              {copy.llmFallbackNotice}{" "}
-              <Link
-                href="/settings"
-                className="underline decoration-ink/30 underline-offset-4 hover:text-ink"
-              >
-                {copy.gotoSettings}
-              </Link>
-            </p>
-          ) : (
-            <div className="mb-6 border border-ink-red/60 bg-ink-red/[0.04] px-4 py-3 text-sm">
-              {copy.llmMissingNotice}{" "}
-              <Link
-                href="/settings"
-                className="underline decoration-ink-red/50 underline-offset-4 hover:decoration-ink-red"
-              >
-                {copy.gotoSettings}
-              </Link>
-            </div>
-          ))}
+    <main className="min-h-screen bg-paper text-ink">
+      <div className="mx-auto w-full max-w-6xl px-5 pb-16 pt-10 sm:px-10">
         {error ? (
           /* 查库失败：错误态渲染，不 crash */
           <ErrorAnnotation text={copy.loadFailed} />
@@ -232,13 +140,13 @@ export default async function DashboardPage() {
             {/* 目录页头 */}
             <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b-2 border-ink pb-3">
               <h1 className="font-heading text-2xl font-semibold tracking-wide">
-                {copy.headerTitle}
+                面试记录
               </h1>
               <p className="font-mono text-xs text-pencil">{copy.headerHint}</p>
             </div>
 
             {/* 目录表：hairline 行线承担结构，整行可点的条目 hover 走纸感。
-                D1：移动端堆叠卡（表头栏目隐藏），md 起六栏栅格 */}
+                D1：移动端堆叠卡（表头栏目隐藏），lg 起六栏栅格 */}
             <div>
               {/* 表头栏目（移动端隐藏：堆叠卡自带字段语义） */}
               <div
@@ -254,21 +162,21 @@ export default async function DashboardPage() {
                 <ul>
                   {interviews.map((row, i) => {
                     const no = entryNo(interviews.length, i);
-                    const href = rowHref(row.status, row.id);
+                    const href = interviewRecordHref(row.status, row.id);
                     const stamp = statusStamp(row.status);
                     const score = reportScore(row);
                     // 印章逐行缓入落章：目录翻开时的印刷节奏
                     const delay = { animationDelay: `${(i * 0.05).toFixed(2)}s` };
-                    // 三段分组：移动端各成一行（编号+岗位 / 元数据 / 章），md 下 contents 摊平入栅格
+                    // 三段分组：移动端各成一行（编号+岗位 / 元数据 / 章），lg 起 contents 摊平入栅格
                     const cells = (
                       <>
-                        <div className="flex min-w-0 items-baseline gap-3 md:contents">
+                        <div className="flex min-w-0 items-baseline gap-3 lg:contents">
                           <span className="shrink-0 font-mono text-sm tracking-widest">{no}</span>
                           <span className="min-w-0 truncate font-heading text-lg font-semibold tracking-wide group-hover:underline group-hover:decoration-ink/30 group-hover:underline-offset-4">
                             {row.position}
                           </span>
                         </div>
-                        <div className="flex items-center gap-4 md:contents">
+                        <div className="flex items-center gap-4 lg:contents">
                           <span className="font-mono text-xs text-pencil">
                             {TYPE_LABELS[row.interview_type] ?? row.interview_type}
                           </span>
@@ -276,7 +184,7 @@ export default async function DashboardPage() {
                             {formatDate(row.created_at)}
                           </span>
                         </div>
-                        <div className="flex items-center gap-4 md:contents">
+                        <div className="flex items-center gap-4 lg:contents">
                           <span className="flex flex-wrap items-center gap-1.5">
                             <span
                               className={`mirror-stamp-in inline-block border px-2.5 py-1 font-mono text-xs tracking-[0.25em] ${stamp.className}`}
@@ -309,7 +217,7 @@ export default async function DashboardPage() {
                                 </span>
                               )}
                           </span>
-                          <span className="ml-auto text-right md:ml-0">
+                          <span className="ml-auto text-right lg:ml-0">
                             {score != null ? (
                               <span
                                 className="mirror-stamp-in inline-block border border-ink-red/70 px-2 py-0.5 font-mono text-base leading-6 tabular-nums text-ink-red"

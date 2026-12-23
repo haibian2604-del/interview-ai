@@ -9,7 +9,6 @@ import { ErrorAnnotation } from "@/components/ui/error-annotation";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { COPY } from "@/lib/copy";
-import { BackButton } from "@/components/back-button";
 import {
   isMarkdownResume,
   resumeDigest,
@@ -562,8 +561,7 @@ export default function ResumesPage() {
 
   return (
     <main className="min-h-screen bg-paper text-ink">
-      <BackButton className="mb-6" />
-      <div className="mx-auto w-full max-w-6xl px-10 py-14">
+      <div className="mx-auto w-full max-w-6xl px-5 sm:px-10 py-14">
         {/* 卷首 */}
         <header className="border-b border-ink/15 pb-8">
           <p className="font-mono text-xs tracking-[0.35em] text-pencil uppercase">
