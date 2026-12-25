@@ -23,16 +23,13 @@ export type MaskedLlmSettings = {
   asrKeyMask: string;
 };
 
-/** 装备单的一栏：mono 眉标 + 字段标签 + 输入 + 灰字回落说明 */
 function FieldSection({
-  eyebrow,
   label,
   htmlFor,
   hint,
   annotation,
   children,
 }: {
-  eyebrow: string;
   label: string;
   htmlFor: string;
   hint: string;
@@ -40,9 +37,8 @@ function FieldSection({
   children: ReactNode;
 }) {
   return (
-    <section className="px-6 py-6">
-      <p className="font-mono text-[10px] tracking-[0.35em] text-pencil uppercase">{eyebrow}</p>
-      <label htmlFor={htmlFor} className="mt-4 block text-sm font-medium tracking-wide">
+    <section className="py-3">
+      <label htmlFor={htmlFor} className="block text-sm font-medium tracking-wide">
         {label}
       </label>
       {children}
@@ -52,13 +48,8 @@ function FieldSection({
   );
 }
 
-/**
- * 「装备单」表单（设置页正文）：
- * - 初始值来自 GET 掩码形态；保存 = PUT，成功后就地刷新掩码形态（响应即最新值）；
- * - key 输入框 type=password：未输入时 PUT 不带该字段（保持现有），明文绝不回显；
- * - 测试连接：发送当前表单草稿（含未保存值），结果印刷语义行内展示。
- */
 export function LlmSettingsForm({ initial }: { initial: MaskedLlmSettings }) {
+  const [voice, setVoice] = useState(false);
   const copy = COPY.settings;
   const [baseUrl, setBaseUrl] = useState(initial.llmBaseUrl);
   const [apiKey, setApiKey] = useState("");
@@ -115,9 +106,7 @@ export function LlmSettingsForm({ initial }: { initial: MaskedLlmSettings }) {
         body: JSON.stringify(body),
       });
       const payload = (await res.json().catch(() => null)) as
-        | (MaskedLlmSettings & { error?: string })
-        | { error: string }
-        | null;
+        (MaskedLlmSettings & { error?: string }) | { error: string } | null;
       if (!res.ok) {
         if (res.status === 401) return { ok: false, error: COPY.api.unauthorized };
         return { ok: false, error: (payload && "error" in payload && payload.error) || copy.saveFailed };
@@ -276,7 +265,8 @@ export function LlmSettingsForm({ initial }: { initial: MaskedLlmSettings }) {
     }
   }
 
-  const focusInk = "rounded-none border-ink/20 focus-visible:border-ink-blue focus-visible:ring-ink-blue/25";
+  const focusInk =
+    "h-11 rounded-lg border-ink/15 focus-visible:border-ink-blue focus-visible:ring-ink-blue/25";
 
   return (
     <form
@@ -286,244 +276,247 @@ export function LlmSettingsForm({ initial }: { initial: MaskedLlmSettings }) {
         void save();
       }}
     >
-      {/* 双列：左=LLM 对话装备（01-04），右=语音识别装备（可选，05-07）；卷脚按钮横贯全宽 */}
-      <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-2">
-        {/* 左列 */}
-        <div className="divide-y divide-ink/15 border border-ink/15">
-      {/* 01 · API 端点 */}
-      <FieldSection
-        eyebrow={copy.sectionEndpoint}
-        label={copy.baseUrlLabel}
-        htmlFor="settings-base-url"
-        hint={copy.fallbackHint}
-      >
-        <Input
-          id="settings-base-url"
-          value={baseUrl}
-          onChange={(e) => setBaseUrl(e.target.value)}
-          placeholder={copy.baseUrlPlaceholder}
-          autoComplete="off"
-          spellCheck={false}
-          className={`mt-2 ${focusInk}`}
-        />
-      </FieldSection>
+      <div className="grid items-start gap-6 lg:grid-cols-[10rem_1fr]">
+        <div className="flex gap-1 lg:flex-col">
+          <button
+            type="button"
+            className="choice lg:justify-start"
+            aria-pressed={!voice}
+            onClick={() => setVoice(false)}
+          >
+            模型设置
+          </button>
+          <button
+            type="button"
+            className="choice lg:justify-start"
+            aria-pressed={voice}
+            onClick={() => setVoice(true)}
+          >
+            语音识别
+          </button>
+        </div>
+        <div className="panel min-w-0">
+          <h2 className="mb-2 text-lg font-semibold">{voice ? "语音识别" : "模型设置"}</h2>
+          <div hidden={voice}>
+            <FieldSection label={copy.baseUrlLabel} htmlFor="settings-base-url" hint={copy.fallbackHint}>
+              <Input
+                id="settings-base-url"
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                placeholder={copy.baseUrlPlaceholder}
+                autoComplete="off"
+                spellCheck={false}
+                className={`mt-2 ${focusInk}`}
+              />
+            </FieldSection>
 
-      {/* 02 · API 密钥 */}
-      <FieldSection
-        eyebrow={copy.sectionApiKey}
-        label={copy.apiKeyLabel}
-        htmlFor="settings-api-key"
-        hint={copy.apiKeyHint}
-        annotation={
-          keyUndecryptable ? (
-            <div className="mt-3">
-              <ErrorAnnotation text={copy.keyUndecryptable} />
-            </div>
-          ) : undefined
-        }
-      >
-        <div className="mt-2 flex flex-wrap items-center gap-3">
-          <Input
-            id="settings-api-key"
-            type="password"
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-            placeholder={keyPlaceholder}
-            autoComplete="new-password"
-            spellCheck={false}
-            className={`min-w-0 flex-1 ${focusInk}`}
-          />
-          {hasKey && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="relative rounded-none text-pencil hover:text-ink before:absolute before:inset-[-10px] before:max-md:content-['']"
-              disabled={busy}
-              onClick={() => setClearConfirmOpen(true)}
+            <FieldSection
+              label={copy.apiKeyLabel}
+              htmlFor="settings-api-key"
+              hint={copy.apiKeyHint}
+              annotation={
+                keyUndecryptable ? (
+                  <div className="mt-3">
+                    <ErrorAnnotation text={copy.keyUndecryptable} />
+                  </div>
+                ) : undefined
+              }
             >
-              {copy.clearKeyButton}
-            </Button>
-          )}
-        </div>
-      </FieldSection>
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <Input
+                  id="settings-api-key"
+                  type="password"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder={keyPlaceholder}
+                  autoComplete="new-password"
+                  spellCheck={false}
+                  className={`min-w-0 flex-1 ${focusInk}`}
+                />
+                {hasKey && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="relative rounded-lg text-pencil hover:text-ink before:absolute before:inset-[-10px] before:max-md:content-['']"
+                    disabled={busy}
+                    onClick={() => setClearConfirmOpen(true)}
+                  >
+                    {copy.clearKeyButton}
+                  </Button>
+                )}
+              </div>
+            </FieldSection>
 
-      {/* 03 · 对话模型 */}
-      <FieldSection
-        eyebrow={copy.sectionChatModel}
-        label={copy.chatModelLabel}
-        htmlFor="settings-chat-model"
-        hint={copy.fallbackHint}
-      >
-        <Input
-          id="settings-chat-model"
-          value={chatModel}
-          onChange={(e) => setChatModel(e.target.value)}
-          placeholder={copy.chatModelPlaceholder}
-          autoComplete="off"
-          spellCheck={false}
-          className={`mt-2 ${focusInk}`}
-        />
-      </FieldSection>
-
-      {/* 04 · 评估模型 */}
-      <FieldSection
-        eyebrow={copy.sectionEvalModel}
-        label={copy.evalModelLabel}
-        htmlFor="settings-eval-model"
-        hint={copy.evalFallbackHint}
-      >
-        <Input
-          id="settings-eval-model"
-          value={evalModel}
-          onChange={(e) => setEvalModel(e.target.value)}
-          placeholder={copy.evalModelPlaceholder}
-          autoComplete="off"
-          spellCheck={false}
-          className={`mt-2 ${focusInk}`}
-        />
-      </FieldSection>
-
-        </div>
-
-        {/* 右列 */}
-        <div className="divide-y divide-ink/15 border border-ink/15">
-      {/* 语音能力说明（可选装备的卷首批注） */}
-      <p className="px-6 py-4 text-xs leading-5 text-pencil">{copy.asrHeaderNote}</p>
-
-      {/* 05 · 语音识别端点 */}
-      <FieldSection
-        eyebrow={copy.sectionAsrEndpoint}
-        label={copy.asrBaseUrlLabel}
-        htmlFor="settings-asr-base-url"
-        hint={copy.asrFallbackHint}
-      >
-        <Input
-          id="settings-asr-base-url"
-          value={asrBaseUrl}
-          onChange={(e) => setAsrBaseUrl(e.target.value)}
-          placeholder={copy.asrBaseUrlPlaceholder}
-          autoComplete="off"
-          spellCheck={false}
-          className={`mt-2 ${focusInk}`}
-        />
-      </FieldSection>
-
-      {/* 06 · 语音识别密钥 */}
-      <FieldSection
-        eyebrow={copy.sectionAsrApiKey}
-        label={copy.asrApiKeyLabel}
-        htmlFor="settings-asr-api-key"
-        hint={copy.asrApiKeyHint}
-        annotation={
-          asrKeyUndecryptable ? (
-            <div className="mt-3">
-              <ErrorAnnotation text={copy.keyUndecryptable} />
-            </div>
-          ) : undefined
-        }
-      >
-        <div className="mt-2 flex flex-wrap items-center gap-3">
-          <Input
-            id="settings-asr-api-key"
-            type="password"
-            value={asrApiKey}
-            onChange={(e) => setAsrApiKey(e.target.value)}
-            placeholder={asrKeyPlaceholder}
-            autoComplete="new-password"
-            spellCheck={false}
-            className={`min-w-0 flex-1 ${focusInk}`}
-          />
-          {asrHasKey && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="relative rounded-none text-pencil hover:text-ink before:absolute before:inset-[-10px] before:max-md:content-['']"
-              disabled={busy}
-              onClick={() => setClearAsrConfirmOpen(true)}
+            <FieldSection
+              label={copy.chatModelLabel}
+              htmlFor="settings-chat-model"
+              hint={copy.fallbackHint}
             >
-              {copy.clearAsrKeyButton}
-            </Button>
-          )}
-        </div>
-      </FieldSection>
+              <Input
+                id="settings-chat-model"
+                value={chatModel}
+                onChange={(e) => setChatModel(e.target.value)}
+                placeholder={copy.chatModelPlaceholder}
+                autoComplete="off"
+                spellCheck={false}
+                className={`mt-2 ${focusInk}`}
+              />
+            </FieldSection>
 
-      {/* 07 · 语音识别模型 */}
-      <FieldSection
-        eyebrow={copy.sectionAsrModel}
-        label={copy.asrModelLabel}
-        htmlFor="settings-asr-model"
-        hint={copy.asrModelFallbackHint}
-      >
-        <Input
-          id="settings-asr-model"
-          value={asrModel}
-          onChange={(e) => setAsrModel(e.target.value)}
-          placeholder={copy.asrModelPlaceholder}
-          autoComplete="off"
-          spellCheck={false}
-          className={`mt-2 ${focusInk}`}
-        />
-      </FieldSection>
+            <FieldSection
+              label={copy.evalModelLabel}
+              htmlFor="settings-eval-model"
+              hint={copy.evalFallbackHint}
+            >
+              <Input
+                id="settings-eval-model"
+                value={evalModel}
+                onChange={(e) => setEvalModel(e.target.value)}
+                placeholder={copy.evalModelPlaceholder}
+                autoComplete="off"
+                spellCheck={false}
+                className={`mt-2 ${focusInk}`}
+              />
+            </FieldSection>
+          </div>
 
+          <div hidden={!voice}>
+            <p className="py-2 text-sm leading-5 text-pencil">{copy.asrHeaderNote}</p>
+
+            <FieldSection
+              label={copy.asrBaseUrlLabel}
+              htmlFor="settings-asr-base-url"
+              hint={copy.asrFallbackHint}
+            >
+              <Input
+                id="settings-asr-base-url"
+                value={asrBaseUrl}
+                onChange={(e) => setAsrBaseUrl(e.target.value)}
+                placeholder={copy.asrBaseUrlPlaceholder}
+                autoComplete="off"
+                spellCheck={false}
+                className={`mt-2 ${focusInk}`}
+              />
+            </FieldSection>
+
+            <FieldSection
+              label={copy.asrApiKeyLabel}
+              htmlFor="settings-asr-api-key"
+              hint={copy.asrApiKeyHint}
+              annotation={
+                asrKeyUndecryptable ? (
+                  <div className="mt-3">
+                    <ErrorAnnotation text={copy.keyUndecryptable} />
+                  </div>
+                ) : undefined
+              }
+            >
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <Input
+                  id="settings-asr-api-key"
+                  type="password"
+                  value={asrApiKey}
+                  onChange={(e) => setAsrApiKey(e.target.value)}
+                  placeholder={asrKeyPlaceholder}
+                  autoComplete="new-password"
+                  spellCheck={false}
+                  className={`min-w-0 flex-1 ${focusInk}`}
+                />
+                {asrHasKey && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="relative rounded-lg text-pencil hover:text-ink before:absolute before:inset-[-10px] before:max-md:content-['']"
+                    disabled={busy}
+                    onClick={() => setClearAsrConfirmOpen(true)}
+                  >
+                    {copy.clearAsrKeyButton}
+                  </Button>
+                )}
+              </div>
+            </FieldSection>
+
+            <FieldSection
+              label={copy.asrModelLabel}
+              htmlFor="settings-asr-model"
+              hint={copy.asrModelFallbackHint}
+            >
+              <Input
+                id="settings-asr-model"
+                value={asrModel}
+                onChange={(e) => setAsrModel(e.target.value)}
+                placeholder={copy.asrModelPlaceholder}
+                autoComplete="off"
+                spellCheck={false}
+                className={`mt-2 ${focusInk}`}
+              />
+            </FieldSection>
+          </div>
+
+          <footer className="mt-8">
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="submit" className="rounded-lg" disabled={busy}>
+                {saving ? copy.saving : copy.saveButton}
+              </Button>
+              {!voice ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="rounded-lg"
+                  disabled={busy}
+                  onClick={() => void testConnection()}
+                >
+                  {testing ? copy.testing : copy.testButton}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="rounded-lg"
+                  disabled={busy}
+                  onClick={() => void testAsr()}
+                >
+                  {testingAsr ? copy.testingAsr : copy.testAsrButton}
+                </Button>
+              )}
+            </div>
+            <div aria-live="polite">
+              {saveNotice && (
+                <p className="mt-4 border border-ink/20 bg-ink/[0.03] px-4 py-2 text-sm">
+                  {copy.okMark} {saveNotice}
+                </p>
+              )}
+              {saveError && (
+                <div className="mt-4">
+                  <ErrorAnnotation text={saveError} />
+                </div>
+              )}
+              {!voice && testOk && (
+                <p className="mt-4 font-mono text-sm tracking-wide text-ink">
+                  {copy.okMark} {testOk}
+                </p>
+              )}
+              {!voice && testError && (
+                <div className="mt-4">
+                  <ErrorAnnotation text={testError} />
+                </div>
+              )}
+              {voice && testAsrOk && (
+                <p className="mt-4 font-mono text-sm tracking-wide text-ink">
+                  {copy.okMark} {testAsrOk}
+                </p>
+              )}
+              {voice && testAsrError && (
+                <div className="mt-4">
+                  <ErrorAnnotation text={testAsrError} />
+                </div>
+              )}
+            </div>
+          </footer>
         </div>
       </div>
-
-      {/* 卷脚：存档 + 测试连接 + 印刷语义结果行（横贯双列全宽） */}
-      <footer className="mt-8">
-        <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" className="rounded-none" disabled={busy}>
-            {saving ? copy.saving : copy.saveButton}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="rounded-none"
-            disabled={busy}
-            onClick={() => void testConnection()}
-          >
-            {testing ? copy.testing : copy.testButton}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="rounded-none"
-            disabled={busy}
-            onClick={() => void testAsr()}
-          >
-            {testingAsr ? copy.testingAsr : copy.testAsrButton}
-          </Button>
-        </div>
-        <div aria-live="polite">
-          {saveNotice && (
-            <p className="mt-4 border border-ink/20 bg-ink/[0.03] px-4 py-2 text-sm">
-              {copy.okMark} {saveNotice}
-            </p>
-          )}
-          {saveError && (
-            <div className="mt-4">
-              <ErrorAnnotation text={saveError} />
-            </div>
-          )}
-          {testOk && (
-            <p className="mt-4 font-mono text-sm tracking-wide text-ink">{copy.okMark} {testOk}</p>
-          )}
-          {testError && (
-            <div className="mt-4">
-              <ErrorAnnotation text={testError} />
-            </div>
-          )}
-          {testAsrOk && (
-            <p className="mt-4 font-mono text-sm tracking-wide text-ink">{copy.okMark} {testAsrOk}</p>
-          )}
-          {testAsrError && (
-            <div className="mt-4">
-              <ErrorAnnotation text={testAsrError} />
-            </div>
-          )}
-        </div>
-      </footer>
       <ConfirmDialog
         open={clearConfirmOpen}
         onOpenChange={setClearConfirmOpen}

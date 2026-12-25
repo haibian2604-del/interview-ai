@@ -1,3 +1,4 @@
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { COPY } from "@/lib/copy";
@@ -8,8 +9,27 @@ import { InterviewForm } from "./interview-form";
 
 export const metadata = { title: "开始面试 · 面镜 Mirror" };
 
-export default async function InterviewNewPage() {
+export default async function InterviewNewPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ resume?: string; retry?: string }>;
+}) {
   const user = await requireUser().catch(() => redirect("/login"));
+  const { resume, retry } = await searchParams;
+  const supabase = await createSupabaseServerClient();
+  const previous = retry
+    ? (
+        await supabase
+          .from("interviews")
+          .select(
+            "resume_id,position,jd_text,mode,question_count,interview_type,target_questions,difficulty",
+          )
+          .eq("user_id", user.id)
+          .eq("id", retry)
+          .eq("status", "completed")
+          .maybeSingle()
+      ).data
+    : null;
   const masked = await getMaskedLlmSettings(user.id);
   const userLlmReady = Boolean(masked.llmBaseUrl || masked.hasKey || masked.llmChatModel);
   const envLlmReady = Boolean(
@@ -18,13 +38,21 @@ export default async function InterviewNewPage() {
   const copy = COPY.dashboard;
 
   return (
-    <InterviewForm notice={!userLlmReady && (
-      <p className={`mt-5 border px-4 py-3 text-sm ${envLlmReady ? "border-ink/20 bg-ink/[0.03]" : "border-ink-red/60 bg-ink-red/[0.04]"}`}>
-        {envLlmReady ? copy.llmFallbackNotice : copy.llmMissingNotice}{" "}
-        <Link href="/settings" className="underline underline-offset-4">
-          {copy.gotoSettings}
-        </Link>
-      </p>
-    )} />
+    <InterviewForm
+      key={retry || resume}
+      previous={previous}
+      selected={resume}
+      notice={
+        !userLlmReady &&
+        !envLlmReady && (
+          <p className="mt-6 text-center text-sm text-pencil">
+            {copy.llmMissingNotice}{" "}
+            <Link href="/settings" className="underline underline-offset-4">
+              {copy.gotoSettings}
+            </Link>
+          </p>
+        )
+      }
+    />
   );
 }

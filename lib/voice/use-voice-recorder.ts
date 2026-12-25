@@ -30,8 +30,26 @@ export function useVoiceRecorder(opts: UseVoiceRecorderOpts) {
       : supportsVoiceInput(window.navigator, typeof MediaRecorder !== "undefined"),
   );
 
-  const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const meter = useRef<HTMLMeterElement>(null);
+  useEffect(() => {
+    const stream = streamRef.current;
+    if (state !== "recording" || !stream || !window.AudioContext) return;
+    const context = new AudioContext();
+    const analyser = context.createAnalyser();
+    context.createMediaStreamSource(stream).connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    const timer = window.setInterval(() => {
+      analyser.getFloatTimeDomainData(samples);
+      const energy = samples.reduce((sum, v) => sum + v * v, 0);
+      if (meter.current) meter.current.value = Math.min(1, Math.sqrt(energy / samples.length) * 6);
+    }, 80);
+    return () => {
+      window.clearInterval(timer);
+      void context.close();
+    };
+  }, [state]);
+  const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
   const cancelledRef = useRef(false);
@@ -57,50 +75,49 @@ export function useVoiceRecorder(opts: UseVoiceRecorderOpts) {
     // 卸载兜底（StrictMode 双挂载安全）：先置取消标记——轨道停止后 MediaRecorder 仍会异步触发
     // onstop，若不置位它会带着已卸载实例的 chunks 进入转写分支；随后关麦克风、清定时器。
     // 下次 startRecording 会重置 cancelledRef，不影响正常录音流程。
-    cancelledRef.current = true;
-    return releaseStream;
+    return () => {
+      cancelledRef.current = true;
+      releaseStream();
+    };
   }, [releaseStream]);
 
-  const transcribe = useCallback(
-    async (blob: Blob) => {
-      setState("transcribing");
-      try {
-        const form = new FormData();
-        form.append("audio", blob, "answer.webm");
-        const res = await fetch("/api/voice/transcribe", { method: "POST", body: form });
-        if (res.status === 401) {
-          optsRef.current.onError(COPY.api.unauthorized);
-          return;
-        }
-        if (res.status === 409) {
-          optsRef.current.onError(COPY.voice.notConfigured);
-          return;
-        }
-        if (res.status === 400) {
-          const payload = (await res.json().catch(() => null)) as { error?: string } | null;
-          optsRef.current.onError(payload?.error ?? COPY.voice.errTooLarge);
-          return;
-        }
-        if (!res.ok) {
-          optsRef.current.onError(COPY.voice.transcribeFailed);
-          return;
-        }
-        const payload = (await res.json().catch(() => null)) as { text?: unknown } | null;
-        const text = typeof payload?.text === "string" ? payload.text.trim() : "";
-        if (!text) {
-          optsRef.current.onError(COPY.voice.transcribeFailed);
-          return;
-        }
-        optsRef.current.onTranscribed(text);
-      } catch {
-        optsRef.current.onError(COPY.voice.transcribeFailed);
-      } finally {
-        setState("idle");
-        setElapsedSeconds(0);
+  const transcribe = useCallback(async (blob: Blob) => {
+    setState("transcribing");
+    try {
+      const form = new FormData();
+      form.append("audio", blob, "answer.webm");
+      const res = await fetch("/api/voice/transcribe", { method: "POST", body: form });
+      if (res.status === 401) {
+        optsRef.current.onError(COPY.api.unauthorized);
+        return;
       }
-    },
-    [],
-  );
+      if (res.status === 409) {
+        optsRef.current.onError(COPY.voice.notConfigured);
+        return;
+      }
+      if (res.status === 400) {
+        const payload = (await res.json().catch(() => null)) as { error?: string } | null;
+        optsRef.current.onError(payload?.error ?? COPY.voice.errTooLarge);
+        return;
+      }
+      if (!res.ok) {
+        optsRef.current.onError(COPY.voice.transcribeFailed);
+        return;
+      }
+      const payload = (await res.json().catch(() => null)) as { text?: unknown } | null;
+      const text = typeof payload?.text === "string" ? payload.text.trim() : "";
+      if (!text) {
+        optsRef.current.onError(COPY.voice.transcribeFailed);
+        return;
+      }
+      optsRef.current.onTranscribed(text);
+    } catch {
+      optsRef.current.onError(COPY.voice.transcribeFailed);
+    } finally {
+      setState("idle");
+      setElapsedSeconds(0);
+    }
+  }, []);
 
   const stopRecording = useCallback(() => {
     const recorder = recorderRef.current;
@@ -113,11 +130,16 @@ export function useVoiceRecorder(opts: UseVoiceRecorderOpts) {
       optsRef.current.onError(COPY.voice.unsupported);
       return;
     }
+    cancelledRef.current = false;
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
       optsRef.current.onError(COPY.voice.micDenied);
+      return;
+    }
+    if (cancelledRef.current) {
+      stream.getTracks().forEach((track) => track.stop());
       return;
     }
     streamRef.current = stream;
@@ -173,5 +195,5 @@ export function useVoiceRecorder(opts: UseVoiceRecorderOpts) {
     stopRecording();
   }, [state, stopRecording]);
 
-  return { state, elapsedSeconds, starting, supportsVoice, toggle, cancel };
+  return { meter, state, elapsedSeconds, starting, supportsVoice, toggle, cancel };
 }

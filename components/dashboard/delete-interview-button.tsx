@@ -1,12 +1,14 @@
 "use client";
 
+import { Sheet } from "@/components/ui/sheet";
+import { Ellipsis } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ConfirmDialog, NoticeDialog } from "@/components/ui/confirm-dialog";
 import { COPY } from "@/lib/copy";
 
-/** 目录页「销档」：删除整份面试卷宗（questions/messages/evaluations/reports 经外键级联一并删除） */
 export function DeleteInterviewButton({ interviewId }: { interviewId: string }) {
+  const [menu, setMenu] = useState(false);
   const router = useRouter();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [errorOpen, setErrorOpen] = useState(false);
@@ -37,13 +39,26 @@ export function DeleteInterviewButton({ interviewId }: { interviewId: string }) 
   return (
     <>
       <button
-        type="button"
-        onClick={() => setConfirmOpen(true)}
         disabled={deleting}
-        className="relative rounded-none border border-transparent px-1.5 py-1 font-mono text-xs before:absolute before:inset-[-10px] before:content-[''] tracking-[0.2em] text-pencil transition-colors hover:border-ink-red/40 hover:text-ink-red focus-visible:border-ink-blue focus-visible:outline-none disabled:opacity-50"
+        onClick={() => setMenu(true)}
+        aria-label="更多操作"
+        className="choice px-2"
       >
-        {copy.deleteLabel}
+        <Ellipsis size={18} />
       </button>
+      {menu && (
+        <Sheet title="更多操作" onClose={() => setMenu(false)}>
+          <button
+            className="choice text-ink-red"
+            onClick={() => {
+              setMenu(false);
+              setConfirmOpen(true);
+            }}
+          >
+            删除面试记录
+          </button>
+        </Sheet>
+      )}
       <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}

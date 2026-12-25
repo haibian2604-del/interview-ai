@@ -32,15 +32,22 @@ export async function POST(request: Request) {
     .single();
   if (!interview) return NextResponse.json({ error: COPY.api.interviewNotFound }, { status: 404 });
 
+  if (interview.status !== "completed")
+    return NextResponse.json({ error: COPY.report.notCompleted }, { status: 409 });
   // 幂等：已有报告直接返回
   const { data: existing } = await supabase
-    .from("reports").select("id").eq("interview_id", interviewId).maybeSingle();
+    .from("reports")
+    .select("id")
+    .eq("interview_id", interviewId)
+    .maybeSingle();
   if (existing) return NextResponse.json({ reportId: existing.id });
 
   // 先查题目（带 id），再按 question_id 查评估，按 idx 对齐
   const { data: questions } = await supabase
-    .from("questions").select("id, idx, content")
-    .eq("interview_id", interviewId).order("idx");
+    .from("questions")
+    .select("id, idx, content")
+    .eq("interview_id", interviewId)
+    .order("idx");
   // 零题（draft/generating 面试）不进报告生成：PostgREST 空 in() 列表会 400，
   // 且没有题目的面试永远谈不上「阅卷完成」，语义同未完成 → 409
   if (!questions || questions.length === 0) {
@@ -87,12 +94,16 @@ export async function POST(request: Request) {
       strengths_md: report.strengths,
       improvements_md: report.improvements,
     })
-    .select("id").single();
+    .select("id")
+    .single();
   if (error) {
     // B5：双开页并发誊写撞 interview_id 唯一约束（23505）时回读已有报告，幂等返回
     if (error.code === "23505") {
       const { data: existing } = await supabase
-        .from("reports").select("id").eq("interview_id", interviewId).maybeSingle();
+        .from("reports")
+        .select("id")
+        .eq("interview_id", interviewId)
+        .maybeSingle();
       if (existing) return NextResponse.json({ reportId: existing.id });
     }
     return serverErrorResponse("[interview/report] insert report failed:", error.message, 500);

@@ -26,7 +26,7 @@ export function SignOutButton() {
     <Button
       variant="ghost"
       size="sm"
-      className="rounded-none text-pencil hover:text-ink"
+      className="rounded-lg text-pencil hover:text-ink"
       disabled={busy}
       onClick={() => void signOut()}
     >

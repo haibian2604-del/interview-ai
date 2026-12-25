@@ -2,17 +2,10 @@ import { notFound, redirect } from "next/navigation";
 import { createSupabaseServerClient, requireUser } from "@/lib/supabase/server";
 import { ChatStream } from "@/components/interview/chat-stream";
 import { ErrorAnnotation } from "@/components/ui/error-annotation";
-import {
-  deriveChatMessages,
-  type StampData,
-} from "@/lib/interview/mappers";
+import { deriveChatMessages, type StampData } from "@/lib/interview/mappers";
 import { COPY } from "@/lib/copy";
 
-export default async function InterviewPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default async function InterviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
   // 页面在 middleware PROTECTED 名单内，这里再兜一层归属校验
@@ -26,7 +19,9 @@ export default async function InterviewPage({
   const supabase = await createSupabaseServerClient();
   const { data: interview, error: interviewError } = await supabase
     .from("interviews")
-    .select("id, position, status, current_question_index, question_count, mode, target_questions")
+    .select(
+      "id, position, status, current_question_index, question_count, mode, difficulty, target_questions",
+    )
     .eq("id", id)
     .eq("user_id", user.id)
     .maybeSingle();
@@ -61,10 +56,9 @@ export default async function InterviewPage({
     );
   }
 
-  const questionIdxById = new Map<string, number>(
-    (questionRows ?? []).map((q) => [q.id, q.idx]),
-  );
+  const questionIdxById = new Map<string, number>((questionRows ?? []).map((q) => [q.id, q.idx]));
   const questions = (questionRows ?? []).map((q) => ({
+    id: q.id,
     content: q.content,
     skillTag: q.skill_tag,
   }));
@@ -135,6 +129,7 @@ export default async function InterviewPage({
       questions={questions}
       initialStamps={initialStamps}
       initialFollowupIdxs={initialFollowupIdxs}
+      difficulty={interview.difficulty}
       mode={interview.mode === "real" ? "real" : "practice"}
       targetQuestions={interview.target_questions}
     />

@@ -94,3 +94,19 @@ export function candidateTurnCount(
     (r) => (r.role === "candidate" || r.role === "followup") && r.question_id === questionId,
   ).length;
 }
+
+// 专项练习的转场消息带有下一题题干，按上一题存储，回看时归入下一题。
+export function practiceFlow(messages: ChatMessage[], currentIndex: number): ChatMessage[] {
+  return messages.map((message, i) => {
+    const idx = message.questionIdx;
+    const previous = messages[i - 1];
+    if (
+      idx !== null && idx < currentIndex &&
+      message.role === "interviewer" && !message.isFollowupQuestion &&
+      previous?.questionIdx === idx && previous.role !== "interviewer"
+    ) {
+      return { ...message, questionIdx: idx + 1 };
+    }
+    return message;
+  });
+}

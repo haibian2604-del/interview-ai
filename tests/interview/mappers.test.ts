@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { decideNextAction } from "@/lib/orchestrator/state-machine";
 import {
   deriveChatMessages,
+  practiceFlow,
   candidateTurnCount,
   rowToQuestion,
   toAgentRole,
@@ -79,6 +80,20 @@ describe("deriveChatMessages（卷面还原）", () => {
       { id: "m5", isFollowupQuestion: false },
       { id: "m7", isFollowupQuestion: false },
     ]);
+  });
+
+  it("专项练习仅把已推进的转场提问归到下一题，保留追问和收尾的归属", () => {
+    const messages = deriveChatMessages([
+      row("1", "candidate", "q1"),
+      row("2", "interviewer", "q1"),
+      row("3", "followup", "q1"),
+      row("4", "interviewer", "q1"),
+      row("5", "candidate", "q2"),
+      row("6", "interviewer", "q2"),
+    ], idxById);
+    expect(practiceFlow(messages, 1).map(m => m.questionIdx)).toEqual([0, 0, 0, 1, 1, 1]);
+    expect(practiceFlow(messages, 0)).toEqual(messages);
+    expect(messages[3].questionIdx).toBe(0);
   });
 
   it("question_id 不在题目映射中时题号为 null 且不误标追问", () => {
