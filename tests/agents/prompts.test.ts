@@ -59,7 +59,7 @@ describe("buildEvaluatorMessages", () => {
     const userContent = msgs.find((m) => m.role === "user")?.content ?? "";
     expect(userContent).toContain("面试官：讲讲高并发网关");
     expect(userContent).toContain("候选人：我用了 Go + 限流");
-    expect(userContent).toContain("面试官：追问一句");
+    expect(userContent).toContain("候选人：追问一句");
   });
 });
 
@@ -67,7 +67,7 @@ describe("buildReportMessages", () => {
   it("包含全部逐题评估", () => {
     const msgs = buildReportMessages({
       position: "后端工程师",
-      questionContents: ["Q1", "Q2"],
+      questionContents: ["Q1", "Q2"], messages: [],
       evaluations: [
         { scores: { relevance: 0.9, depth: 0.8, structure: 0.7, communication: 0.9 }, starCompleteness: 0.8, strengths: "s1", improvements: "i1" },
         { scores: { relevance: 0.5, depth: 0.4, structure: 0.6, communication: 0.7 }, starCompleteness: 0.4, strengths: "s2", improvements: "i2" },
@@ -95,7 +95,7 @@ describe("buildInterviewerMessages", () => {
     });
     expect(JSON.stringify(msgs)).toContain("技术选型");
   });
-  it("history 角色映射：candidate→user，interviewer/followup→assistant", () => {
+  it("history 角色映射：candidate/followup→user，interviewer→assistant", () => {
     const msgs = buildInterviewerMessages("followup", {
       question: q,
       history: [
@@ -109,7 +109,7 @@ describe("buildInterviewerMessages", () => {
       { role: "system", content: INTERVIEWER_PERSONA },
       { role: "assistant", content: "介绍项目" },
       { role: "user", content: "候选人回答" },
-      { role: "assistant", content: "追问内容" },
+      { role: "user", content: "追问内容" },
       { role: "user", content: expect.stringContaining("再追问一句") },
     ]);
   });
@@ -117,20 +117,6 @@ describe("buildInterviewerMessages", () => {
     const next = { ...q, content: "下一题内容" };
     const msgs = buildInterviewerMessages("transition", { question: q, history: [], followupText: null, nextQuestion: next });
     expect(JSON.stringify(msgs)).toContain("下一题内容");
-  });
-});
-
-describe("buildInterviewerMessages comment 模式", () => {
-  it("指令为「只点评上一回答、不提出新问题」", () => {
-    const messages = buildInterviewerMessages("comment", {
-      question: { content: "题", type: "skill", skillTag: "S", followupAnchor: "F" },
-      history: [],
-      followupText: null,
-    });
-    const last = messages[messages.length - 1];
-    expect(last.role).toBe("user");
-    expect(last.content).toContain("点评");
-    expect(last.content).toContain("不要提出新问题");
   });
 });
 
@@ -167,14 +153,14 @@ describe("buildRealtimeQuestionMessages", () => {
     expect(hard[hard.length - 1].content).toContain("以项目场景考察题为主");
   });
 
-  it("难度阶段指令进 user prompt（opening 禁项目深挖 / deep 项目题收尾）", () => {
+  it("难度阶段指令进 user prompt（opening 禁项目深挖 / deep 项目深挖）", () => {
     const opening = buildRealtimeQuestionMessages(base);
     expect(opening[opening.length - 1].content).toContain("开场阶段");
     expect(opening[opening.length - 1].content).toContain("不要出项目深挖");
 
     const deep = buildRealtimeQuestionMessages({ ...base, stage: "deep" });
-    expect(deep[deep.length - 1].content).toContain("收尾阶段");
-    expect(deep[deep.length - 1].content).toContain("项目题放在这个阶段");
+    expect(deep[deep.length - 1].content).toContain("项目深挖阶段");
+    expect(deep[deep.length - 1].content).toContain("禁止虚构经历");
   });
 
   it("已问历史进 prompt 且带去重硬指令（skillTag 逐条列出）", () => {
@@ -198,4 +184,14 @@ describe("buildRealtimeQuestionMessages", () => {
     });
     expect(messages[messages.length - 1].content).toContain("多租户系统");
   });
+});
+
+it.each([
+ ["opening","自我介绍",false],["experience","个人职责",false],["deep","结果归因",true],
+ ["core","适用条件",false],["design","方案比较",false],["behavioral","沟通过程",true],
+] as const)("按 %s 阶段分配评分标准，不受错误题型标签干扰",(stage,criterion,star)=>{
+ const system=buildEvaluatorMessages({stage,question:{skillTag:"测试",content:"举例",type:"project",followupAnchor:"目标"},transcript:[]})[0].content;
+ expect(system).toContain(criterion);
+ expect(system.includes("STAR")).toBe(star);
+ expect(system.includes('"starCompleteness":null')).toBe(!star);
 });

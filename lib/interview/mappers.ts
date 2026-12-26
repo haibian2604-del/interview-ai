@@ -21,7 +21,7 @@ export function rowToQuestion(row: {
 /** 逐题批改章的数据（evaluations 表行的 camelCase 形状） */
 export type StampData = {
   scores: { relevance: number; depth: number; structure: number; communication: number };
-  starCompleteness: number;
+  starCompleteness: number | null;
 };
 
 export type ChatRole = "interviewer" | "candidate" | "followup";
@@ -65,7 +65,7 @@ export function deriveChatMessages(
     m.isFollowupQuestion =
       m.role === "interviewer" &&
       m.questionIdx !== null &&
-      prev?.role === "candidate" &&
+      (prev?.role === "candidate" || prev?.role === "followup") &&
       prev.questionIdx === m.questionIdx &&
       next?.role === "followup" &&
       next.questionIdx === m.questionIdx;
@@ -80,12 +80,7 @@ export function toAgentRole(role: string): AgentRole {
   return role === "interviewer" ? "interviewer" : "candidate";
 }
 
-/**
- * 本题候选人已作答轮数（C1 状态机契约的数据源：「本题未追问过才追问」）。
- * 第 2 轮起即为追问轮回答，所以已答轮数 = 已耗尽的追问预算。
- * 同时数 role=candidate 与 role=followup（后者是追问轮回答的落盘角色，UI 徽章同源）；
- * 兼容旧数据：若历史卷面因计数 bug 出现同题多轮作答，预算视为已耗尽（自愈，不再追问）。
- */
+/** 本次提交前的作答轮数，包含追问回答。 */
 export function candidateTurnCount(
   rows: { role: string; question_id: string | null }[],
   questionId: string,

@@ -7,6 +7,7 @@ import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { Review } from "@/components/report/review";
 import { deriveChatMessages } from "@/lib/interview/mappers";
+import { RoundsSchema } from "@/lib/ai/schemas";
 import { averageScore } from "@/lib/orchestrator/state-machine";
 import { COPY } from "@/lib/copy";
 
@@ -116,6 +117,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
       content: q.content,
       score: evaluation ? averageScore(evaluation.scores) : null,
       scores: evaluation?.scores,
+      rounds: RoundsSchema.safeParse(evaluation?.scores?.rounds).data,
       strengths: evaluation?.strengths,
       improvements: evaluation?.improvements,
       messages: messages.filter(
@@ -123,6 +125,14 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
       ),
     };
   });
+  const [summary, links] = reportRow.summary_md.split("\n\n跨题核对\n", 2);
+  const probeCount = messages.filter((m) => m.questionIdx !== null && m.role === "followup").length;
+  const first = rows.flatMap((row) => (row.rounds ? [row.rounds.first] : []));
+  const replies = rows.flatMap(
+    (row) => row.rounds?.followups.filter((s): s is number => s !== null) ?? [],
+  );
+  const mean = (values: number[]) =>
+    Math.round((values.reduce((sum, x) => sum + x, 0) * 100) / values.length);
   return (
     <main className="workspace [overflow-wrap:anywhere]">
       {header}
@@ -135,11 +145,34 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
             </strong>{" "}
             / 100
           </p>
-          <p className="whitespace-pre-wrap text-sm leading-7">{reportRow.summary_md}</p>
+          {first.length > 0 && (
+            <div className="mb-4 space-y-1 text-sm">
+              <p>
+                {rows.length} 道主问题 · {probeCount} 次追问
+              </p>
+              <p>
+                首答均分 {mean(first)}（{first.length} 题）
+              </p>
+              <p>
+                {replies.length
+                  ? `追问应对均分 ${mean(replies)}（${replies.length} 次）`
+                  : "追问应对暂无评分"}
+              </p>
+              <p className="text-xs leading-5 text-pencil">
+                综合分按每题最终表现等权计算。首答和追问单独展示，不重复计分。仅评价本次回答，未经独立核实的经历和成果属于个人陈述。
+              </p>
+            </div>
+          )}
+          <p className="whitespace-pre-wrap text-sm leading-7">{summary}</p>
         </div>
         <ScoreRadar dimensionScores={reportRow.dimension_scores} />
       </section>
-      <Review rows={rows} strengths={reportRow.strengths_md} improvements={reportRow.improvements_md} />
+      <Review
+        links={links}
+        rows={rows}
+        strengths={reportRow.strengths_md}
+        improvements={reportRow.improvements_md}
+      />
     </main>
   );
 }

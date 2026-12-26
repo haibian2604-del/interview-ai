@@ -1,4 +1,4 @@
-import { FOLLOWUP_THRESHOLD, decideNextAction, type NextAction } from "./state-machine";
+import { decideNextAction, type NextAction } from "./state-machine";
 
 /** 真实面试模式的编排器确定性常量（模型不得决策；与 FOLLOWUP_THRESHOLD 同性质） */
 export const REAL_MODE = {
@@ -30,20 +30,19 @@ export function parseTargetQuestions(v: unknown): number {
   return v === 15 || v === 20 ? v : REAL_MODE.target;
 }
 
-export type QuestionStage = "opening" | "core" | "deep";
+export type QuestionStage = "opening" | "experience" | "deep" | "core" | "design" | "behavioral";
 
-/**
- * 难度阶梯（确定性）：由简到难是编排器规则，不是模型自由发挥——
- * 开局（前 30%）基础热身（基于简历与 JD 的基础题），中段核心考察，
- * 收尾（后 30%）项目深挖/全场最高难度（项目题放后）。
- * 阶段边界按所选目标题数等比划分（10/15/20 通用）。
- */
+// 只按主问题推进，追问与反问不占题量。
 export function questionStage(askedCount: number, target: number = REAL_MODE.target): QuestionStage {
-  const progress = askedCount / target;
-  if (progress < 0.3) return "opening";
-  if (progress < 0.7) return "core";
-  return "deep";
+  if (askedCount === 0) return "opening";
+  if (askedCount === 1) return "experience";
+  if (askedCount < Math.round(target * 0.4)) return "deep";
+  if (askedCount < Math.round(target * 0.7)) return "core";
+  if (askedCount < Math.round(target * 0.9)) return "design";
+  return "behavioral";
 }
+
+export const INVITATION = "我的问题就到这里。关于这个岗位，你还有什么想了解的吗？";
 
 export type Termination = { terminate: boolean; reason: "target" | "early" | null };
 
@@ -54,10 +53,7 @@ export type Termination = { terminate: boolean; reason: "target" | "early" | nul
  *   或 累计均值 < averageScore）→ early；
  * - 否则继续。
  */
-export function checkTermination(
-  composites: number[],
-  target: number = REAL_MODE.target,
-): Termination {
+export function checkTermination(composites: number[], target: number = REAL_MODE.target): Termination {
   if (composites.length >= target + REAL_MODE.maxOverrun) return { terminate: true, reason: "target" };
   if (composites.length >= target) return { terminate: true, reason: "target" };
   if (composites.length < REAL_MODE.minBeforeEarlyStop) return { terminate: false, reason: null };
@@ -75,20 +71,17 @@ export function checkTermination(
  * real 模式永不因「索引见底」而 finish——结束只来自 checkTermination。
  */
 export function decideRealNextAction(params: {
+  probe?: Parameters<typeof decideNextAction>[0]["probe"];
   score: number;
   followupCount: number;
   composites: number[];
   target?: number;
 }): { action: NextAction; endEarly: boolean } {
-  const followupDue = params.score < FOLLOWUP_THRESHOLD && params.followupCount < 1;
-  if (!followupDue) {
-    const termination = checkTermination(params.composites, params.target);
-    if (termination.terminate) {
-      return { action: { action: "finish" }, endEarly: termination.reason === "early" };
-    }
-  }
+  const action = decideNextAction({ ...params, isLastQuestion: false });
+  if (action.action === "followup") return { action, endEarly: false };
+  const termination = checkTermination(params.composites, params.target);
   return {
-    action: decideNextAction({ score: params.score, followupCount: params.followupCount, isLastQuestion: false }),
-    endEarly: false,
+    action: termination.terminate ? { action: "finish" } : action,
+    endEarly: termination.reason === "early",
   };
 }

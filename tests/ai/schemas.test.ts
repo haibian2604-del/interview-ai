@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  EvaluationSchema,
-  QuestionSetSchema,
-  ReportSchema,
-} from "@/lib/ai/schemas";
+import { EvaluationSchema, TurnSchema, QuestionSetSchema, ReportSchema } from "@/lib/ai/schemas";
 
 describe("QuestionSetSchema", () => {
   const q = {
@@ -78,4 +74,16 @@ describe("ReportSchema", () => {
       }),
     ).toThrow();
   });
+});
+
+it("技术题省略 STAR 不影响四维评分，非法值仍被拒绝", () => {
+  const turn = {
+    scores: { relevance: 0.8, depth: 0.6, structure: 0.7, communication: 0.8 },
+    responseScore: null,
+    strengths: "",
+    improvements: "",
+    probe: { goalState: "resolved", intent: "move_on", target: "", evidence: "" },
+  };
+  expect(TurnSchema.parse(turn).starCompleteness).toBeNull();
+  expect(TurnSchema.safeParse({ ...turn, starCompleteness: 2 }).success).toBe(false);
 });

@@ -1,3 +1,4 @@
+import { NoObjectGeneratedError } from "ai";
 import type { z } from "zod";
 import { repairTruncatedJson } from "@/lib/ai/json-salvage";
 
@@ -70,7 +71,12 @@ export async function withSchemaRetry<T>(
     first = await run();
   } catch (e) {
     const text = (e as { text?: unknown })?.text;
-    if (typeof text !== "string") throw e;
+    if (typeof text !== "string") {
+      if (NoObjectGeneratedError.isInstance(e) && e.finishReason !== "content-filter") {
+        return run("上次没有返回内容。请精简分析，直接输出完整 JSON。" + (opts?.shapeHint ?? ""));
+      }
+      throw e;
+    }
 
     const recovered = attemptParse(schema, text, opts?.salvage);
     if (recovered !== undefined) return recovered;
@@ -79,9 +85,10 @@ export async function withSchemaRetry<T>(
       return await run(corrective);
     } catch (e2) {
       const text2 = (e2 as { text?: unknown })?.text;
-      const recovered2 = typeof text2 === "string" ? attemptParse(schema, text2, opts?.salvage) : undefined;
+      const recovered2 =
+        typeof text2 === "string" ? attemptParse(schema, text2, opts?.salvage) : undefined;
       if (recovered2 !== undefined) return recovered2;
-      throw (e2 ?? e);
+      throw e2 ?? e;
     }
   }
 

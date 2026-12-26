@@ -7,7 +7,7 @@ import { ResumeProfileSchema, type ResumeProfile } from "@/lib/ai/schemas";
 import { SCHEMA_SHAPE_HINTS } from "@/lib/ai/schemas";
 
 const PERSONA =
-  "你是资深 HR 顾问，擅长从简历原文中提取结构化职业画像。只依据原文提取，不编造。以 JSON 格式输出。";
+  "你是资深 HR 顾问，擅长从简历原文中提取结构化职业画像。只依据原文提取，不编造。每条项目 highlights 保留一项可核实的原始声明，保留个人和团队的职责范围、指标及口径，不推断归属。以 JSON 格式输出。";
 
 export function buildResumeAnalystMessages(rawText: string) {
   return [

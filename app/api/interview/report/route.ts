@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient, requireUser } from "@/lib/supabase/server";
+import { assessment, usesStar } from "@/lib/orchestrator/rubric";
+import { questionStage } from "@/lib/orchestrator/real-mode";
 import { generateReport } from "@/lib/agents/report-writer";
-import type { Evaluation } from "@/lib/ai/schemas";
+import { deriveChatMessages } from "@/lib/interview/mappers";
+import { EvaluationSchema, RoundsSchema, type Rounds, type Evaluation } from "@/lib/ai/schemas";
 import { COPY } from "@/lib/copy";
 import { serverErrorResponse } from "@/lib/api/server-error";
 
@@ -26,7 +29,7 @@ export async function POST(request: Request) {
 
   const { data: interview } = await supabase
     .from("interviews")
-    .select("id, position, status")
+    .select("id, position, status, mode, target_questions")
     .eq("id", interviewId)
     .eq("user_id", user.id)
     .single();
@@ -45,7 +48,7 @@ export async function POST(request: Request) {
   // 先查题目（带 id），再按 question_id 查评估，按 idx 对齐
   const { data: questions } = await supabase
     .from("questions")
-    .select("id, idx, content")
+    .select("id, idx, content, type, skill_tag")
     .eq("interview_id", interviewId)
     .order("idx");
   // 零题（draft/generating 面试）不进报告生成：PostgREST 空 in() 列表会 400，
@@ -53,6 +56,12 @@ export async function POST(request: Request) {
   if (!questions || questions.length === 0) {
     return NextResponse.json({ error: COPY.api.unevaluatedQuestions }, { status: 409 });
   }
+  const kinds = questions.map((q) =>
+    assessment(
+      { ...q, skillTag: q.skill_tag },
+      interview.mode === "real" ? questionStage(q.idx, interview.target_questions) : undefined,
+    ),
+  );
   const qIds = questions.map((q) => q.id);
   const { data: evalRows } = await supabase
     .from("evaluations")
@@ -60,17 +69,31 @@ export async function POST(request: Request) {
     .in("question_id", qIds);
 
   const byQuestion = new Map((evalRows ?? []).map((e) => [e.question_id, e]));
-  const aligned: Evaluation[] = [];
+  const aligned: (Evaluation & { rounds?: Rounds })[] = [];
   for (const q of questions) {
     const e = byQuestion.get(q.id);
     if (!e) return NextResponse.json({ error: COPY.api.unevaluatedQuestions }, { status: 409 });
-    aligned.push({
-      scores: e.scores as Evaluation["scores"],
-      starCompleteness: Number(e.star_completeness),
+    const evaluation = EvaluationSchema.safeParse({
+      scores: e.scores,
+      starCompleteness:
+        usesStar(kinds[aligned.length]) && e.scores?.starApplicable !== false
+          ? Number(e.star_completeness)
+          : null,
       strengths: e.strengths,
       improvements: e.improvements,
     });
+    if (!evaluation.success)
+      return NextResponse.json({ error: COPY.api.unevaluatedQuestions }, { status: 409 });
+    aligned.push({ ...evaluation.data, rounds: RoundsSchema.safeParse(e.scores?.rounds).data });
   }
+
+  const { data: history, error: historyError } = await supabase
+    .from("messages")
+    .select("id,question_id,role,content")
+    .eq("interview_id", interviewId)
+    .order("created_at");
+  if (historyError) return serverErrorResponse("[interview/report] history", historyError, 500);
+  const messages = deriveChatMessages(history, new Map(questions.map((q, i) => [q.id, i])));
 
   // LLM 失败：原始 message 只进日志，客户端拿通用文案
   let report: Awaited<ReturnType<typeof generateReport>>;
@@ -79,6 +102,8 @@ export async function POST(request: Request) {
       position: interview.position,
       questionContents: questions.map((q) => q.content),
       evaluations: aligned,
+      kinds,
+      messages,
     });
   } catch (e) {
     return serverErrorResponse("[interview/report]", e, 502);

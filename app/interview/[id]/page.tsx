@@ -3,6 +3,7 @@ import { createSupabaseServerClient, requireUser } from "@/lib/supabase/server";
 import { ChatStream } from "@/components/interview/chat-stream";
 import { ErrorAnnotation } from "@/components/ui/error-annotation";
 import { deriveChatMessages, type StampData } from "@/lib/interview/mappers";
+import { assessment, usesStar } from "@/lib/orchestrator/rubric";
 import { COPY } from "@/lib/copy";
 
 export default async function InterviewPage({ params }: { params: Promise<{ id: string }> }) {
@@ -38,7 +39,7 @@ export default async function InterviewPage({ params }: { params: Promise<{ id: 
     await Promise.all([
       supabase
         .from("questions")
-        .select("id, idx, content, skill_tag")
+        .select("id, idx, content, skill_tag, type")
         .eq("interview_id", id)
         .order("idx"),
       supabase
@@ -70,7 +71,7 @@ export default async function InterviewPage({ params }: { params: Promise<{ id: 
     interview.status === "in_progress" &&
     lastMessage?.role === "interviewer" &&
     lastMessage.questionIdx === interview.current_question_index &&
-    previousMessage?.role === "candidate" &&
+    (previousMessage?.role === "candidate" || previousMessage?.role === "followup") &&
     previousMessage.questionIdx === lastMessage.questionIdx
   ) {
     lastMessage.isFollowupQuestion = true;
@@ -94,9 +95,12 @@ export default async function InterviewPage({ params }: { params: Promise<{ id: 
     for (const e of evaluationRows ?? []) {
       const idx = questionIdxById.get(e.question_id);
       if (idx === undefined) continue;
+      const q = questionRows.find((q) => q.id === e.question_id);
+      const showStar =
+        e.scores.starApplicable ?? (q && usesStar(assessment({ ...q, skillTag: q.skill_tag })));
       initialStamps[idx] = {
         scores: e.scores as StampData["scores"],
-        starCompleteness: Number(e.star_completeness),
+        starCompleteness: showStar ? Number(e.star_completeness) : null,
       };
     }
   }

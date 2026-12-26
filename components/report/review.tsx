@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import type { Rounds } from "@/lib/ai/schemas";
 import type { ChatMessage, StampData } from "@/lib/interview/mappers";
 import { DIMENSIONS, FOLLOWUP_THRESHOLD } from "@/lib/orchestrator/rubric";
 import { COPY } from "@/lib/copy";
@@ -7,22 +8,70 @@ type Row = {
   idx: number;
   content: string;
   score: number | null;
+  rounds?: Rounds;
   scores?: StampData["scores"];
   strengths?: string;
   improvements?: string;
   messages: ChatMessage[];
 };
 
-function Notes({ strengths, improvements }: { strengths?: string; improvements?: string }) {
+function Notes({
+  strengths,
+  improvements,
+  links,
+  rows,
+}: {
+  strengths?: string;
+  improvements?: string;
+  rows?: Row[];
+  links?: string;
+}) {
+  function renderNotes(text?: string) {
+    if (!text) return "暂无反馈";
+    if (!rows) return text;
+    return text.split("\n\n").map((block, i) => {
+      const refs = [
+        ...block.matchAll(/^(?:补充证据 · |待澄清证据 · )?第 (\d+) 题 · (首答|追问 (\d+))「/gm),
+      ];
+      return (
+        <div className="mb-4" key={i}>
+          <p>{block}</p>
+          {refs.map((match, index) => {
+            const row = rows[Number(match[1]) - 1];
+            const answer = row?.messages.filter((m) => m.role !== "interviewer")[Number(match[3] ?? 0)];
+            if (!answer) return null;
+            const previous = row.messages[row.messages.indexOf(answer) - 1];
+            return (
+              <details key={index} className="mt-1 text-sm">
+                <summary className="cursor-pointer text-ink-blue">
+                  查看第 {match[1]} 题{match[2]}原文
+                </summary>
+                <p className="mt-2 text-pencil">
+                  {previous?.role === "interviewer" ? previous.content : row.content}
+                </p>
+                <p>{answer.content}</p>
+              </details>
+            );
+          })}
+        </div>
+      );
+    });
+  }
   return (
     <div className="space-y-6 whitespace-pre-wrap leading-7">
+      {links && (
+        <section>
+          <h3 className="mb-2 font-semibold">跨题核对</h3>
+          {renderNotes(links)}
+        </section>
+      )}
       <section>
         <h3 className="mb-2 font-semibold">表现亮点</h3>
-        {strengths || "暂无反馈"}
+        {renderNotes(strengths)}
       </section>
       <section>
         <h3 className="mb-2 font-semibold">改进建议</h3>
-        {improvements || "暂无反馈"}
+        {renderNotes(improvements)}
       </section>
     </div>
   );
@@ -32,8 +81,10 @@ export function Review({
   rows,
   strengths,
   improvements,
+  links,
 }: {
   rows: Row[];
+  links?: string;
   strengths: string;
   improvements: string;
 }) {
@@ -58,7 +109,7 @@ export function Review({
       </div>
       {!detail ? (
         <div className="panel">
-          <Notes strengths={strengths} improvements={improvements} />
+          <Notes links={links} rows={rows} strengths={strengths} improvements={improvements} />
         </div>
       ) : (
         <>
@@ -83,6 +134,18 @@ export function Review({
                 </span>
                 第 {row.idx + 1} 题　{row.content}
               </summary>
+              {row.rounds && (
+                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-pencil">
+                  <span>首答 {Math.round(row.rounds.first * 100)} 分</span>
+                  {row.rounds.followups.length === 0 && <span>未追问</span>}
+                  {row.rounds.followups.map((score, i) => (
+                    <span key={i}>
+                      追问 {i + 1} 应对 {score === null ? "未评分" : Math.round(score * 100) + " 分"}
+                    </span>
+                  ))}
+                  {row.score !== null && <span>最终掌握 {Math.round(row.score * 100)} 分</span>}
+                </div>
+              )}
               {row.messages.map((m) => (
                 <div className="my-5" key={m.id}>
                   <h3 className="mb-2 text-pencil">

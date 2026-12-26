@@ -1,3 +1,5 @@
+import { interviewMemory } from "@/lib/orchestrator/state-machine";
+import { toAgentRole, type AgentRole } from "@/lib/interview/mappers";
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient, requireUser } from "@/lib/supabase/server";
 import { generateNextQuestion } from "@/lib/agents/question-setter";
@@ -13,10 +15,7 @@ import { streamInterviewer } from "@/lib/agents/interviewer";
 export const maxDuration = 300;
 
 /** 真实面试专用：现场生成下一题并流式题干。practice 调用 → 409。 */
-export async function POST(
-  _request: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
+export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id: interviewId } = await params;
   let user;
   try {
@@ -28,12 +27,18 @@ export async function POST(
   const supabase = await createSupabaseServerClient();
   const { data: interview, error: interviewError } = await supabase
     .from("interviews")
-    .select("id, status, current_question_index, mode, resume_id, position, jd_text, target_questions, difficulty")
+    .select(
+      "id, status, current_question_index, mode, resume_id, position, jd_text, target_questions, difficulty",
+    )
     .eq("id", interviewId)
     .eq("user_id", user.id)
     .maybeSingle();
   if (interviewError) {
-    return serverErrorResponse("[interview/next-question] load interview failed:", interviewError.message, 500);
+    return serverErrorResponse(
+      "[interview/next-question] load interview failed:",
+      interviewError.message,
+      500,
+    );
   }
   if (!interview) return NextResponse.json({ error: COPY.interview.notFound }, { status: 404 });
   if (interview.mode !== "real" || interview.status !== "in_progress") {
@@ -41,7 +46,7 @@ export async function POST(
   }
 
   // 双重检查终止规则（answer 已查过一次；这里是竞态兜底——已该收尾时不再生成新题）
-  let composites;
+  let composites: number[];
   try {
     composites = await loadCompositeScores(supabase, interviewId);
   } catch (e) {
@@ -68,7 +73,11 @@ export async function POST(
       .update({ question_count: nextIdx + 1 })
       .eq("id", interviewId);
     if (countError) {
-      return serverErrorResponse("[interview/next-question] update question_count failed:", countError.message, 500);
+      return serverErrorResponse(
+        "[interview/next-question] update question_count failed:",
+        countError.message,
+        500,
+      );
     }
     const meta = { idx: nextIdx, skillTag: existing.skill_tag, content: existing.content };
     return NextResponse.json(
@@ -78,23 +87,22 @@ export async function POST(
   }
 
   let generated;
+  let recent: { role: AgentRole; content: string }[] = [];
   try {
     const profile = await loadInterviewProfile(supabase, user.id, interview.resume_id);
-    const { data: askedRows } = await supabase
+    const { data: askedRows, error: askedError } = await supabase
       .from("questions")
-      .select("content, skill_tag")
+      .select("id, content, skill_tag")
       .eq("interview_id", interviewId)
       .order("idx");
-    // 最近一轮问答（顺延候选人暴露的点深挖）：最后一条候选人消息；
-    // 刚答完的题在 nextIdx - 1（index 已被 answer 推进过）
-    const { data: lastCandidate } = await supabase
+    const { data: history, error: historyError } = await supabase
       .from("messages")
-      .select("content")
+      .select("role,content,question_id")
       .eq("interview_id", interviewId)
-      .in("role", ["candidate", "followup"])
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .order("created_at");
+    if (askedError || historyError) throw new Error("无法读取面试历史");
+    const memory = interviewMemory(history, askedRows[nextIdx - 1]?.id);
+    recent = memory.current.map((m) => ({ role: toAgentRole(m.role), content: m.content }));
     generated = await generateNextQuestion(user.id, {
       profile,
       jdText: interview.jd_text ?? "",
@@ -102,8 +110,15 @@ export async function POST(
       askedQuestions: (askedRows ?? []).map((q) => ({ content: q.content, skillTag: q.skill_tag })),
       target: interview.target_questions,
       difficulty: parseDifficulty(interview.difficulty),
-      lastExchange: lastCandidate
-        ? { question: (askedRows ?? [])[nextIdx - 1]?.content ?? "", answer: lastCandidate.content }
+      memory: JSON.stringify({
+        prior: memory.prior,
+        coverage:
+          composites.length === askedRows.length
+            ? askedRows.map((row, i) => ({ skill: row.skill_tag, score: composites[i] }))
+            : undefined,
+      }),
+      lastExchange: recent.length
+        ? { question: askedRows[nextIdx - 1].content, answer: JSON.stringify(recent) }
         : undefined,
     });
   } catch (e) {
@@ -137,7 +152,11 @@ export async function POST(
           .update({ question_count: nextIdx + 1 })
           .eq("id", interviewId);
         if (countError) {
-          return serverErrorResponse("[interview/next-question] update question_count failed:", countError.message, 500);
+          return serverErrorResponse(
+            "[interview/next-question] update question_count failed:",
+            countError.message,
+            500,
+          );
         }
         const meta = { idx: nextIdx, skillTag: row.skill_tag, content: row.content };
         return NextResponse.json(
@@ -146,7 +165,11 @@ export async function POST(
         );
       }
     }
-    return serverErrorResponse("[interview/next-question] insert question failed:", insertError.message, 500);
+    return serverErrorResponse(
+      "[interview/next-question] insert question failed:",
+      insertError.message,
+      500,
+    );
   }
 
   const { error: countError } = await supabase
@@ -154,14 +177,18 @@ export async function POST(
     .update({ question_count: nextIdx + 1 })
     .eq("id", interviewId);
   if (countError) {
-    return serverErrorResponse("[interview/next-question] update question_count failed:", countError.message, 500);
+    return serverErrorResponse(
+      "[interview/next-question] update question_count failed:",
+      countError.message,
+      500,
+    );
   }
 
   let result: Awaited<ReturnType<typeof streamInterviewer>>;
   try {
     result = await streamInterviewer(user.id, "ask", {
       question: rowToQuestion(inserted),
-      history: [],
+      history: recent,
       followupText: null,
     });
   } catch (e) {

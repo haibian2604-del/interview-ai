@@ -37,25 +37,18 @@ describe("orchestrator/parseTargetQuestions / parseDifficulty", () => {
   });
 });
 
-describe("orchestrator/questionStage（难度阶梯）", () => {
-  it("前 30%（0-2 题）→ opening 基础热身", () => {
-    expect(questionStage(0)).toBe("opening");
-    expect(questionStage(1)).toBe("opening");
-    expect(questionStage(2)).toBe("opening");
-  });
-
-  it("中段（3-6 题）→ core 核心考察", () => {
-    expect(questionStage(3)).toBe("core");
-    expect(questionStage(6)).toBe("core");
-  });
-
-  it("收尾（7 题起）→ deep 项目深挖/最高难度", () => {
-    expect(questionStage(7)).toBe("deep");
-    expect(questionStage(9)).toBe("deep");
-    expect(questionStage(9, 10)).toBe("deep");
-    expect(questionStage(12, 15)).toBe("deep");
-    expect(questionStage(16, 20)).toBe("deep");
-  });
+it.each([10, 15, 20])("真实面试 %i 题按顺序覆盖六个阶段", (target) => {
+  const stages = Array.from({ length: target }, (_, i) => questionStage(i, target));
+  expect([...new Set(stages)]).toEqual([
+    "opening",
+    "experience",
+    "deep",
+    "core",
+    "design",
+    "behavioral",
+  ]);
+  expect(stages.at(-1)).toBe("behavioral");
+  expect(stages.filter((s) => s === "opening")).toHaveLength(1);
 });
 
 describe("orchestrator/checkTermination", () => {
@@ -107,13 +100,21 @@ describe("orchestrator/checkTermination", () => {
 describe("orchestrator/decideRealNextAction", () => {
   it("本题该追问时追问优先于终止（与 practice「追问优先于结束」同语义）", () => {
     // 连崩 3 题应 early 终止，但当前题 < 0.65 且未追问 → 先追问
-    const r = decideRealNextAction({ score: 0.3, followupCount: 0, composites: [0.9, 0.9, 0.3, 0.2, 0.1] });
+    const r = decideRealNextAction({
+      score: 0.3,
+      followupCount: 0,
+      composites: [0.9, 0.9, 0.3, 0.2, 0.1],
+    });
     expect(r.action).toEqual({ action: "followup" });
     expect(r.endEarly).toBe(false);
   });
 
   it("已追问过且命中提前终止 → finish + endEarly", () => {
-    const r = decideRealNextAction({ score: 0.3, followupCount: 1, composites: [0.9, 0.9, 0.3, 0.2, 0.1] });
+    const r = decideRealNextAction({
+      score: 0.3,
+      followupCount: 1,
+      composites: [0.9, 0.9, 0.3, 0.2, 0.1],
+    });
     expect(r.action).toEqual({ action: "finish" });
     expect(r.endEarly).toBe(true);
   });

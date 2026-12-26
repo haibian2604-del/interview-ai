@@ -13,9 +13,7 @@ export const ResumeProfileSchema = z.object({
       highlights: z.array(z.string()),
     }),
   ),
-  projects: z.array(
-    z.object({ name: z.string(), highlights: z.array(z.string()) }),
-  ),
+  projects: z.array(z.object({ name: z.string(), highlights: z.array(z.string()) })),
 });
 export type ResumeProfile = z.infer<typeof ResumeProfileSchema>;
 
@@ -38,13 +36,45 @@ const evalScores = z.object({
   communication: score01,
 });
 
+// 存在 evaluations.scores 的 JSONB 内，旧记录没有分轮数据。
+export const RoundsSchema = z.object({
+  first: score01,
+  followups: z.array(score01.nullable()),
+});
+export type Rounds = z.infer<typeof RoundsSchema>;
+
 export const EvaluationSchema = z.object({
   scores: evalScores,
-  starCompleteness: score01,
+  starCompleteness: score01.nullable(),
   strengths: z.string(),
   improvements: z.string(),
 });
 export type Evaluation = z.infer<typeof EvaluationSchema>;
+
+// 仅用于本轮决策，历史评估和报告继续使用 EvaluationSchema。
+export const TurnSchema = EvaluationSchema.extend({
+  // 部分网关会省略不适用的空字段。
+  starCompleteness: score01.nullable().default(null),
+  responseScore: score01.nullable(),
+  probe: z.object({
+    goalState: z.enum(["open", "resolved", "unrelated"]),
+    intent: z.enum([
+      "move_on",
+      "clarify",
+      "principle",
+      "deepen",
+      "failure",
+      "tradeoff",
+      "verify",
+      "ownership",
+      "conflict",
+      "simplify",
+    ]),
+    evidence: z.string(),
+    target: z.string(),
+  }),
+});
+export type Turn = z.infer<typeof TurnSchema>;
 
 export const ReportSchema = z.object({
   overallScore: score100,
@@ -68,8 +98,6 @@ export const SCHEMA_SHAPE_HINTS = {
     '{"questions":[{"content":"题目原文","type":"skill 或 project 或 behavioral 之一","skillTag":"考察点","followupAnchor":"值得追问的具体方向"}]}',
   evaluation:
     '{"scores":{"relevance":0.8,"depth":0.6,"structure":0.7,"communication":0.9},"starCompleteness":0.5,"strengths":"亮点","improvements":"不足与具体改法"}',
-  report:
-    '{"overallScore":85,"dimensionScores":{"relevance":80,"depth":70,"structure":90,"communication":75},"summary":"总结","strengths":"优势","improvements":"改进"}',
   question:
     '{"content":"题目原文","type":"skill 或 project 或 behavioral 之一","skillTag":"考察点","followupAnchor":"值得追问的具体方向"}',
 } as const;

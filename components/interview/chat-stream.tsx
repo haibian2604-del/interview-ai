@@ -1,4 +1,5 @@
 "use client";
+import { INVITATION } from "@/lib/orchestrator/real-mode";
 
 import {
   useEffect,
@@ -58,7 +59,7 @@ function parseScoresHeader(value: string | null): StampData | null {
     scores?: Record<string, unknown>;
     starCompleteness?: unknown;
   };
-  if (!scores || typeof starCompleteness !== "number") return null;
+  if (!scores || (starCompleteness !== null && typeof starCompleteness !== "number")) return null;
   const result = {} as Record<DimensionKey, number>;
   for (const key of DIMENSION_KEYS) {
     const v = scores[key];
@@ -132,7 +133,7 @@ function Feedback({ data, id }: { data: StampData; id?: string }) {
               {COPY.interview.dimensions[k]} {Math.round(data.scores[k] * 100)}
             </span>
           ))}
-          <span>STAR 完整度 {Math.round(data.starCompleteness * 100)}%</span>
+          {data.starCompleteness !== null && <span>STAR 完整度 {Math.round(data.starCompleteness * 100)}%</span>}
         </div>
         {notes ? (
           <div className="space-y-2 leading-6">
@@ -190,10 +191,13 @@ export function ChatStream(props: ChatStreamProps) {
 
   const isAbandoned = status === "abandoned";
   const isCompleted = status === "completed";
+  const closing = props.mode === "real" && messages.some(
+    (m) => m.questionIdx === null && m.role === "interviewer" && m.content === INVITATION,
+  );
   const ended = isAbandoned || isCompleted;
   // 进行中的真实面试显示目标题量，结束后按实际出题数收口。
   const targetCount =
-    props.mode === "real" && !isCompleted ? props.targetQuestions : questionList.length;
+    props.mode === "real" && !isCompleted && !closing ? props.targetQuestions : questionList.length;
   // 派生信号：answer 已把 currentIndex 推进到「尚未生成的题」（>= 已生成题数），
   // 这正是「需要现场生成下一题」的确定性判定（live 接续与刷新恢复共用）
   const shouldGenerate =
@@ -436,8 +440,8 @@ export function ChatStream(props: ChatStreamProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shouldGenerate, props.mode, status, currentIndex, questionList.length]);
 
-  async function submitAnswer() {
-    const text = draft.trim();
+  async function submitAnswer(skip = false) {
+    const text = skip && closing ? "暂时没有。" : draft.trim();
     if (!text || inputDisabled || voice.state !== "idle" || voice.starting) return;
     const answeredIdx = safeIndex;
     const optimisticId = nextLocalId();
@@ -448,7 +452,7 @@ export function ChatStream(props: ChatStreamProps) {
       id: optimisticId,
       role: "candidate",
       content: text,
-      questionIdx: answeredIdx,
+      questionIdx: closing ? null : answeredIdx,
       isFollowupQuestion: false,
     });
     // 评估在服务端先行（约 5-10s）：流式气泡出现前以「考官思忖中」补上空窗，免得像卡死；
@@ -461,7 +465,7 @@ export function ChatStream(props: ChatStreamProps) {
       res = await fetch("/api/interview/answer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ interviewId, answer: text }),
+        body: JSON.stringify({ interviewId, answer: text, closing }),
       });
     } catch {
       setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
@@ -486,10 +490,12 @@ export function ChatStream(props: ChatStreamProps) {
     const scores = parseScoresHeader(res.headers.get("X-Interview-Scores"));
 
     setThinking(false);
-    await streamIntoBubble(res, {
-      questionIdx: answeredIdx,
-      isFollowupQuestion: action === "followup",
-    });
+    if (res.status !== 204) {
+      await streamIntoBubble(res, {
+        questionIdx: closing || action === "invite" ? null : answeredIdx,
+        isFollowupQuestion: action === "followup",
+      });
+    }
     if (action === "followup") {
       setFollowupIdxs((prev) => (prev.includes(answeredIdx) ? prev : [...prev, answeredIdx]));
     }
@@ -519,7 +525,7 @@ export function ChatStream(props: ChatStreamProps) {
       setStatus("completed");
       setBusy(false);
 
-      router.replace(`/report/${interviewId}`);
+      if (!closing) router.replace(`/report/${interviewId}`);
       return;
     }
     if (nextIndex !== null) setCurrentIndex(nextIndex);
@@ -617,7 +623,7 @@ export function ChatStream(props: ChatStreamProps) {
         <h1 className="min-w-0 flex-1 truncate font-semibold">{props.position}</h1>
         <button className="choice shrink-0" onClick={() => setProgressOpen(true)} aria-label="面试进度">
           <ListChecks size={18} />
-          {safeIndex + 1} / {targetCount}
+          {closing ? "候选人反问" : `${safeIndex + 1} / ${targetCount}`}
         </button>
         {!ended && (
           <Button
@@ -633,7 +639,7 @@ export function ChatStream(props: ChatStreamProps) {
       <div className="h-0.5 shrink-0 bg-ink/5">
         <div
           className="h-full bg-ink-blue transition-all"
-          style={{ width: isCompleted ? "100%" : (safeIndex / targetCount) * 100 + "%" }}
+          style={{ width: isCompleted || closing ? "100%" : (safeIndex / targetCount) * 100 + "%" }}
         />
       </div>
       {progressOpen && (
@@ -644,14 +650,14 @@ export function ChatStream(props: ChatStreamProps) {
               ? "真实面试 · " +
                 ({ easy: "简单", hard: "困难", medium: "中等" }[props.difficulty] || "中等")
               : "专项练习"}{" "}
-            · {currentQuestion?.skillTag}
+            · {closing ? "候选人反问" : currentQuestion?.skillTag}
           </p>
           <QuestionProgress
             currentIndex={safeIndex}
             questionCount={targetCount}
             followupIdxs={followupIdxs}
             frozen={ended}
-            allDone={isCompleted}
+            allDone={isCompleted || closing}
             questions={questionList}
             onLocate={(idx) => {
               setProgressOpen(false);
@@ -725,14 +731,26 @@ export function ChatStream(props: ChatStreamProps) {
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={onKeyDown}
-              placeholder={copy.answerPlaceholder}
-              aria-label={copy.answerLabel}
+              placeholder={closing ? "想了解这个岗位的哪些方面？" : copy.answerPlaceholder}
+              aria-label={closing ? "候选人反问" : copy.answerLabel}
               disabled={inputDisabled}
               rows={2}
               className="min-h-12 max-h-[25dvh] resize-none border-0 p-1 leading-6 focus-visible:ring-0"
             />
             <div className="mt-2 flex flex-wrap items-center justify-end gap-2 sm:justify-between">
-              <p className="hidden text-xs text-pencil md:block">{copy.shortcutHint}</p>
+              {closing ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={inputDisabled || voice.state !== "idle" || voice.starting}
+                  onClick={() => void submitAnswer(true)}
+                >
+                  没有问题，结束面试
+                </Button>
+              ) : (
+                <p className="hidden text-xs text-pencil md:block">{copy.shortcutHint}</p>
+              )}
               <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
                 {voiceMounted && voice.supportsVoice && (
                   <VoiceInputButton

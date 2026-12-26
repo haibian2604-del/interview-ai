@@ -1,3 +1,4 @@
+import { NoObjectGeneratedError } from "ai";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { extractJsonCandidate, withSchemaRetry } from "@/lib/ai/schema-retry";
@@ -91,24 +92,28 @@ describe("withSchemaRetry", () => {
       Schema,
       async () => {
         calls += 1;
-        throw noObjectError(JSON.stringify({
-          questions: [{ content: "题1" }, { questions: [{ content: "题2" }] }],
-        }));
+        throw noObjectError(
+          JSON.stringify({
+            questions: [{ content: "题1" }, { questions: [{ content: "题2" }] }],
+          }),
+        );
       },
-      { salvage: (raw) => {
-        const parsed = JSON.parse(raw) as Record<string, unknown>;
-        const found: { content: string }[] = [];
-        const walk = (v: unknown) => {
-          if (Array.isArray(v)) return v.forEach(walk);
-          if (v && typeof v === "object") {
-            const obj = v as Record<string, unknown>;
-            if (typeof obj.content === "string") found.push({ content: obj.content });
-            else Object.values(obj).forEach(walk);
-          }
-        };
-        walk(parsed);
-        return found.length > 0 ? { questions: found } : undefined;
-      } },
+      {
+        salvage: (raw) => {
+          const parsed = JSON.parse(raw) as Record<string, unknown>;
+          const found: { content: string }[] = [];
+          const walk = (v: unknown) => {
+            if (Array.isArray(v)) return v.forEach(walk);
+            if (v && typeof v === "object") {
+              const obj = v as Record<string, unknown>;
+              if (typeof obj.content === "string") found.push({ content: obj.content });
+              else Object.values(obj).forEach(walk);
+            }
+          };
+          walk(parsed);
+          return found.length > 0 ? { questions: found } : undefined;
+        },
+      },
     );
     expect(calls).toBe(1);
     expect(r.questions.map((q) => q.content)).toEqual(["题1", "题2"]);
@@ -171,4 +176,27 @@ describe("withSchemaRetry", () => {
     });
     expect(calls).toBe(1);
   });
+});
+
+it("模型未返回内容时只补试一次", async () => {
+  let calls = 0;
+  const data = await withSchemaRetry(Schema, async (corrective) => {
+    calls++;
+    if (!corrective)
+      throw new NoObjectGeneratedError({
+        text: undefined,
+        finishReason: "stop",
+        response: { id: "x", modelId: "m", timestamp: new Date() },
+        usage: {
+          inputTokens: 0,
+          outputTokens: 0,
+          totalTokens: 0,
+          inputTokenDetails: { noCacheTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+          outputTokenDetails: { textTokens: 0, reasoningTokens: 0 },
+        },
+      });
+    return { questions: [{ content: "完整" }] };
+  });
+  expect(data.questions[0].content).toBe("完整");
+  expect(calls).toBe(2);
 });
